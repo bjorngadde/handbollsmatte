@@ -7,7 +7,7 @@ Ett litet mattespel för barn. Räkna rätt på talet, få bollen och svep den i
 ## Funktioner
 
 - Välj räknesätt (+ − × ÷), nivå (Lätt, Medel, Svår) och matchlängd (1–3 min)
-- Flicka bollen mot målet; mål nära stolparna ger extrapoäng ("Kryssen!")
+- Flicka bollen mot målet; mål nära stolparna ger extrapoäng ("Krysset!")
 - Bonus ×2 / ×3 för svit av rätta svar
 - Felsvar visar rätt svar med prickrutnät (× ÷) eller uppdelningstips (+ −), och talet kommer tillbaka snart igen
 - Målvakten skrattar, firar, deppar – och retas om man funderar för länge

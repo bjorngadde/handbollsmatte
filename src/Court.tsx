@@ -33,7 +33,7 @@ const pickLine = (m: Exclude<Mood, 'idle'>) => LINES[m][Math.floor(Math.random()
 
 const BANNER: Record<ShotResult, [string, string]> = {
   goal: ['MÅL!', '#ffd23f'],
-  corner: ['KRYSSEN!', '#ffd23f'],
+  corner: ['KRYSSET!', '#ffd23f'],
   save: ['Räddning!', '#ffffff'],
   post: ['Stolpe!', '#ffffff'],
   miss: ['Utanför!', '#ffffff'],
@@ -417,13 +417,25 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * kw * 0.21, -h * 0.24, kw * 0.06, 0, Math.PI * 2); ctx.fill(); }
       // back of the jersey, bent forward (foreshortened)
       jersey(-kw * 0.18 + wig, -h * 0.72, kw * 0.36, h * 0.22, kw * 0.07, -h * 0.61, kw * 0.15);
-      // the wiggling bum (shorts on!)
-      ctx.save(); ctx.translate(wig, -h * 0.46); ctx.rotate(Math.sin(t * 14) * 0.12);
+      // the wiggling bum (shorts on!): one wide pair of shorts with a seam down
+      // the middle and two rounded cheeks, drawn over the hips and the jersey.
+      ctx.save(); ctx.translate(wig, -h * 0.5); ctx.rotate(Math.sin(t * 14) * 0.08);
+      const bw = kw * 0.48, bh = h * 0.2;
       ctx.fillStyle = kit.shorts;
-      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2;
-      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * kw * 0.085, 0, kw * 0.11, h * 0.085, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-      ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(0, -h * 0.06); ctx.lineTo(0, h * 0.07); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-bw / 2, -bh / 2);
+      ctx.lineTo(bw / 2, -bh / 2);
+      ctx.lineTo(bw / 2, bh * 0.05);
+      ctx.quadraticCurveTo(bw / 2, bh / 2, bw / 4, bh / 2);
+      ctx.quadraticCurveTo(bw * 0.04, bh / 2, 0, bh * 0.28);
+      ctx.quadraticCurveTo(-bw * 0.04, bh / 2, -bw / 4, bh / 2);
+      ctx.quadraticCurveTo(-bw / 2, bh / 2, -bw / 2, bh * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = kit.edge ?? 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-bw / 2 + 2, -bh / 2 + 3); ctx.lineTo(bw / 2 - 2, -bh / 2 + 3); ctx.stroke(); // waistband
+      ctx.beginPath(); ctx.moveTo(0, -bh / 2 + 4); ctx.lineTo(0, bh * 0.28); ctx.stroke(); // seam
       ctx.restore();
       ctx.restore();
       if (keeper.say) drawBubble(kx, base - h * 0.85, base - h * 0.55, kw, keeper.say, Math.min(1, keeper.moodT * 3), g);
