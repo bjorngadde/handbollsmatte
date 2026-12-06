@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Level } from './questions';
 import { sfx } from './sound';
+import type { Kit } from './keepers';
 
 export type ShotResult = 'goal' | 'corner' | 'save' | 'post' | 'miss' | 'weak';
 
@@ -12,6 +13,7 @@ interface Props {
   thinking: boolean; // a question is waiting for an answer
   activity: number; // bumps on every key press / new question
   paused: boolean; // timeout: freeze everything
+  kit: Kit; // the keeper's colours
   onResult: (r: ShotResult) => void;
 }
 
@@ -31,17 +33,17 @@ const pickLine = (m: Exclude<Mood, 'idle'>) => LINES[m][Math.floor(Math.random()
 
 const BANNER: Record<ShotResult, [string, string]> = {
   goal: ['MÅL!', '#ffd23f'],
-  corner: ['KRYSSEN!', '#ffd23f'],
+  corner: ['KRYSSET!', '#ffd23f'],
   save: ['Räddning!', '#ffffff'],
   post: ['Stolpe!', '#ffffff'],
   miss: ['Utanför!', '#ffffff'],
   weak: ['För löst!', '#ffffff'],
 };
 
-export default function Court({ armed, level, goals, taunt, thinking, activity, paused, onResult }: Props) {
+export default function Court({ armed, level, goals, taunt, thinking, activity, paused, kit, onResult }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ armed, level, goals, taunt, thinking, activity, paused, onResult });
-  props.current = { armed, level, goals, taunt, thinking, activity, paused, onResult };
+  const props = useRef({ armed, level, goals, taunt, thinking, activity, paused, kit, onResult });
+  props.current = { armed, level, goals, taunt, thinking, activity, paused, kit, onResult };
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -301,6 +303,32 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       seg(g.gx0 - pw / 2, top, g.gx1 + pw / 2, top);
     }
 
+    /** Strokes the current path in a kit colour, with a light edge under it for dark kits. */
+    function limb(color: string, width: number) {
+      const edge = props.current.kit.edge;
+      if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = width + 3; ctx.stroke(); }
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    }
+
+    /** The jersey body: fill, optional stripes, optional edge, and the number. */
+    function jersey(x: number, y: number, w: number, hh: number, r: number, numY: number, numSize: number) {
+      const k = props.current.kit;
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(x, y, w, hh, r);
+      ctx.fillStyle = k.jersey; ctx.fill();
+      if (k.edge) { ctx.strokeStyle = k.edge; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (k.stripe) {
+        ctx.clip();
+        ctx.fillStyle = k.stripe;
+        const sw = w / 7;
+        for (let i = 1; i < 7; i += 2) ctx.fillRect(x + i * sw, y, sw, hh);
+      }
+      ctx.restore();
+      ctx.font = `700 ${numSize}px Fredoka, system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (k.stripe) { ctx.lineWidth = Math.max(2, numSize * 0.22); ctx.strokeStyle = k.jersey; ctx.lineJoin = 'round'; ctx.strokeText('1', x + w / 2, numY); }
+      ctx.fillStyle = k.number; ctx.fillText('1', x + w / 2, numY);
+    }
+
     function drawKeeper(g: ReturnType<typeof geo>) {
       const { level: lvl, goals: gCount } = props.current;
       const kw = g.gw * (KEEPER_SIZE[lvl] + Math.min(gCount, 10) * 0.004);
@@ -321,9 +349,11 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(0, 2, kw * (0.45 - lift / h), 5, 0, 0, Math.PI * 2); ctx.fill();
       ctx.translate(shakeX, -lift);
       // legs
-      ctx.strokeStyle = '#1b2a3a'; ctx.lineCap = 'round'; ctx.lineWidth = kw * 0.11;
+      const kit = props.current.kit;
+      ctx.lineCap = 'round';
       const spread = mood === 'cheer' ? 0.14 : 0.24;
-      ctx.beginPath(); ctx.moveTo(-kw * 0.1, -h * 0.42); ctx.lineTo(-kw * spread, 0); ctx.moveTo(kw * 0.1, -h * 0.42); ctx.lineTo(kw * spread, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-kw * 0.1, -h * 0.42); ctx.lineTo(-kw * spread, 0); ctx.moveTo(kw * 0.1, -h * 0.42); ctx.lineTo(kw * spread, 0);
+      limb(kit.shorts, kw * 0.11);
       // upper body rotates around the hips
       ctx.translate(0, -h * 0.42); ctx.rotate(lean); ctx.translate(0, h * 0.42);
 
@@ -333,7 +363,6 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       else if (mood === 'laugh') hands = [[-0.14, -0.5], [0.14, -0.5]]; // holding the belly
       else if (mood === 'sad') hands = [[-0.12, -0.98], [0.12, -0.98]]; // hands on head
       else hands = [[-0.5, -(0.98 + wave)], [0.5, -(0.98 - wave)]];
-      ctx.strokeStyle = '#2bb673'; ctx.lineWidth = kw * 0.1;
       ctx.beginPath();
       for (const [i, [hx, hy]] of hands.entries()) {
         const sx = i === 0 ? -kw * 0.12 : kw * 0.12;
@@ -341,17 +370,14 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
         const elbowY = mood === 'laugh' ? -h * 0.62 : mood === 'sad' ? -h * 0.86 : (-h * 0.74 + hy * h) / 2;
         ctx.moveTo(sx, -h * 0.74); ctx.lineTo(elbowX, elbowY); ctx.lineTo(hx * kw, hy * h);
       }
-      ctx.stroke();
-      // body
-      ctx.fillStyle = '#2bb673';
-      ctx.beginPath(); ctx.roundRect(-kw * 0.17, -h * 0.8, kw * 0.34, h * 0.42, kw * 0.06); ctx.fill();
-      ctx.fillStyle = '#1b2a3a'; ctx.fillRect(-kw * 0.17, -h * 0.44, kw * 0.34, h * 0.08);
-      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = `700 ${kw * 0.16}px Fredoka, system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('1', 0, -h * 0.62);
+      limb(kit.sleeve, kw * 0.1);
+      // body and shorts
+      jersey(-kw * 0.17, -h * 0.8, kw * 0.34, h * 0.42, kw * 0.06, -h * 0.62, kw * 0.16);
+      ctx.fillStyle = kit.shorts; ctx.fillRect(-kw * 0.17, -h * 0.44, kw * 0.34, h * 0.08);
       // head
       const hr = kw * 0.11, hy0 = -h * 0.88 - (mood === 'laugh' ? hr * 0.15 : 0);
       ctx.fillStyle = '#f1c27d'; ctx.beginPath(); ctx.arc(0, hy0, hr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#5a3a1e'; ctx.beginPath(); ctx.arc(0, hy0 - hr * 0.15, hr, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+      ctx.fillStyle = kit.hair; ctx.beginPath(); ctx.arc(0, hy0 - hr * 0.15, hr, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
       // hands (drawn over the head when sad)
       ctx.fillStyle = '#f1c27d';
       for (const [hx, hy] of hands) { ctx.beginPath(); ctx.arc(hx * kw, hy * h, kw * 0.06, 0, Math.PI * 2); ctx.fill(); }
@@ -369,13 +395,15 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       const wig = Math.sin(t * 14) * kw * 0.05;
       ctx.save(); ctx.translate(kx, base);
       ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(0, 2, kw * 0.45, 5, 0, 0, Math.PI * 2); ctx.fill();
+      const kit = props.current.kit;
       // legs, wide stance
-      ctx.strokeStyle = '#1b2a3a'; ctx.lineCap = 'round'; ctx.lineWidth = kw * 0.11;
-      ctx.beginPath(); ctx.moveTo(-kw * 0.1 + wig * 0.5, -h * 0.42); ctx.lineTo(-kw * 0.28, 0); ctx.moveTo(kw * 0.1 + wig * 0.5, -h * 0.42); ctx.lineTo(kw * 0.28, 0); ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-kw * 0.1 + wig * 0.5, -h * 0.42); ctx.lineTo(-kw * 0.28, 0); ctx.moveTo(kw * 0.1 + wig * 0.5, -h * 0.42); ctx.lineTo(kw * 0.28, 0);
+      limb(kit.shorts, kw * 0.11);
       // upside-down head peeking between the legs, tongue out
       const hr = kw * 0.11, hy = -h * 0.17;
       ctx.fillStyle = '#f1c27d'; ctx.beginPath(); ctx.arc(0, hy, hr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#5a3a1e'; ctx.beginPath(); ctx.arc(0, hy + hr * 0.15, hr, Math.PI * 0.05, Math.PI * 0.95); ctx.fill();
+      ctx.fillStyle = kit.hair; ctx.beginPath(); ctx.arc(0, hy + hr * 0.15, hr, Math.PI * 0.05, Math.PI * 0.95); ctx.fill();
       ctx.fillStyle = '#3a2412';
       for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * hr * 0.38, hy + hr * 0.08, Math.max(1.2, hr * 0.12), 0, Math.PI * 2); ctx.fill(); }
       const tongue = hr * (0.35 + 0.1 * Math.abs(Math.sin(t * 10)));
@@ -383,21 +411,31 @@ export default function Court({ armed, level, goals, taunt, thinking, activity, 
       ctx.strokeStyle = '#3a2412'; ctx.lineWidth = Math.max(1.2, hr * 0.12);
       ctx.beginPath(); ctx.moveTo(-hr * 0.3, hy - hr * 0.42); ctx.lineTo(hr * 0.3, hy - hr * 0.42); ctx.stroke();
       // arms: hands on knees
-      ctx.strokeStyle = '#2bb673'; ctx.lineWidth = kw * 0.1;
-      ctx.beginPath(); ctx.moveTo(-kw * 0.14 + wig, -h * 0.62); ctx.lineTo(-kw * 0.21, -h * 0.24); ctx.moveTo(kw * 0.14 + wig, -h * 0.62); ctx.lineTo(kw * 0.21, -h * 0.24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-kw * 0.14 + wig, -h * 0.62); ctx.lineTo(-kw * 0.21, -h * 0.24); ctx.moveTo(kw * 0.14 + wig, -h * 0.62); ctx.lineTo(kw * 0.21, -h * 0.24);
+      limb(kit.sleeve, kw * 0.1);
       ctx.fillStyle = '#f1c27d';
       for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * kw * 0.21, -h * 0.24, kw * 0.06, 0, Math.PI * 2); ctx.fill(); }
       // back of the jersey, bent forward (foreshortened)
-      ctx.fillStyle = '#2bb673'; ctx.beginPath(); ctx.roundRect(-kw * 0.18 + wig, -h * 0.72, kw * 0.36, h * 0.22, kw * 0.07); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = `700 ${kw * 0.15}px Fredoka, system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('1', wig, -h * 0.61);
-      // the wiggling bum (shorts on!)
-      ctx.save(); ctx.translate(wig, -h * 0.46); ctx.rotate(Math.sin(t * 14) * 0.12);
-      ctx.fillStyle = '#1b2a3a';
-      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2;
-      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * kw * 0.085, 0, kw * 0.11, h * 0.085, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-      ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(0, -h * 0.06); ctx.lineTo(0, h * 0.07); ctx.stroke();
+      jersey(-kw * 0.18 + wig, -h * 0.72, kw * 0.36, h * 0.22, kw * 0.07, -h * 0.61, kw * 0.15);
+      // the wiggling bum (shorts on!): one wide pair of shorts with a seam down
+      // the middle and two rounded cheeks, drawn over the hips and the jersey.
+      ctx.save(); ctx.translate(wig, -h * 0.5); ctx.rotate(Math.sin(t * 14) * 0.08);
+      const bw = kw * 0.48, bh = h * 0.2;
+      ctx.fillStyle = kit.shorts;
+      ctx.beginPath();
+      ctx.moveTo(-bw / 2, -bh / 2);
+      ctx.lineTo(bw / 2, -bh / 2);
+      ctx.lineTo(bw / 2, bh * 0.05);
+      ctx.quadraticCurveTo(bw / 2, bh / 2, bw / 4, bh / 2);
+      ctx.quadraticCurveTo(bw * 0.04, bh / 2, 0, bh * 0.28);
+      ctx.quadraticCurveTo(-bw * 0.04, bh / 2, -bw / 4, bh / 2);
+      ctx.quadraticCurveTo(-bw / 2, bh / 2, -bw / 2, bh * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = kit.edge ?? 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-bw / 2 + 2, -bh / 2 + 3); ctx.lineTo(bw / 2 - 2, -bh / 2 + 3); ctx.stroke(); // waistband
+      ctx.beginPath(); ctx.moveTo(0, -bh / 2 + 4); ctx.lineTo(0, bh * 0.28); ctx.stroke(); // seam
       ctx.restore();
       ctx.restore();
       if (keeper.say) drawBubble(kx, base - h * 0.85, base - h * 0.55, kw, keeper.say, Math.min(1, keeper.moodT * 3), g);
