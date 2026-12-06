@@ -2,7 +2,7 @@
 
 Ett litet mattespel för barn. Räkna rätt på talet, få bollen och svep den i mål förbi målvakten innan matchklockan tar slut.
 
-**Spela:** https://bjorngadde.github.io/handbollsmatte/
+**Spela:** https://handboll.gadde.nu/
 
 ## Funktioner
 
@@ -27,8 +27,12 @@ React 18 + Vite + TypeScript. Planen ritas i ett `<canvas>` (`src/Court.tsx`), f
 
 ### Publicering
 
-- **GitHub Pages:** varje push till `main` byggs och publiceras av `.github/workflows/deploy.yml`.
-- **Claude-sida:** `npm run build:claude` bygger samma spel men med utmaningslänkar som pekar på Claude-sidan.
+Spelet paketeras som Home Assistant-appen
+[Handbollsmatte i bjorngadde/home-assistant-apps](https://github.com/bjorngadde/home-assistant-apps/tree/main/handbollsmatte),
+som bygger en låst commit från `main` här. När du pushar till `main` öppnar Renovate en pull request
+där som flyttar till den nya commiten; merga den så erbjuder Home Assistant uppdateringen.
+
+`npm run build:claude` bygger en variant vars utmaningslänkar pekar på spelets Claude-sida.
 
 ### Utmaningslänkar
 
