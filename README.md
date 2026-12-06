@@ -12,7 +12,7 @@ Ett litet mattespel för barn. Räkna rätt på talet, få bollen och svep den i
 - Felsvar visar rätt svar med prickrutnät (× ÷) eller uppdelningstips (+ −), och talet kommer tillbaka snart igen
 - Målvakten skrattar, firar, deppar – och retas om man funderar för länge
 - Timeout-knapp (pausar även automatiskt om man byter app)
-- Välj målvakt: Klassisk, Sävehof (gul-svart) eller HP Warta (svart-vit)
+- Välj målvakt: Klassisk, Sävehof (gul-svart) eller HP Warta (vit tröja, svarta shorts)
 - Topplista för alla (som på en flipperspelare): en lista per nivå och matchlängd, sparad på servern, utan inloggning
 - Topplista per enhet (localStorage)
 - Utmaningslänkar: skicka din poäng till någon; inställningarna låses så att det blir rättvist

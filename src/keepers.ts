@@ -24,7 +24,7 @@ export const KEEPERS: { id: KeeperId; name: string; kit: Kit }[] = [
   {
     id: 'warta',
     name: 'HP Warta',
-    kit: { jersey: '#ffffff', sleeve: '#141414', stripe: '#141414', shorts: '#141414', number: '#141414', edge: 'rgba(255,255,255,.55)', hair: '#2b1d12' },
+    kit: { jersey: '#ffffff', sleeve: '#ffffff', stripe: null, shorts: '#141414', number: '#141414', edge: 'rgba(255,255,255,.55)', hair: '#2b1d12' },
   },
 ];
 
