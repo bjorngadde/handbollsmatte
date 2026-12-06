@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "tsc -p . && vite build",
     "build:claude": "tsc -p . && VITE_SHARE_BASE=https://claude.ai/artifact/H5HGpWbc3Zujx8cnQWD5zQ vite build",
+    "start": "node server/server.mjs",
+    "serve": "npm run build && node server/server.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

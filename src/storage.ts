@@ -1,6 +1,7 @@
 import type { Level, Op } from './questions';
+import type { KeeperId } from './keepers';
 
-export interface Settings { name: string; ops: Op[]; level: Level; minutes: number; }
+export interface Settings { name: string; ops: Op[]; level: Level; minutes: number; keeper?: KeeperId; }
 export interface Score { name: string; points: number; goals: number; label: string; date: string; }
 
 const get = <T,>(k: string, fallback: T): T => {
