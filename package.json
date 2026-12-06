@@ -1,0 +1,25 @@
+{
+  "name": "handbollsmatte",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mattespel för barn: räkna rätt och skjut bollen i mål.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "build:claude": "tsc -p . && VITE_SHARE_BASE=https://claude.ai/artifact/H5HGpWbc3Zujx8cnQWD5zQ vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "^7.0.2",
+    "vite": "^5.4.21",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

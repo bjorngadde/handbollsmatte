@@ -1,0 +1,41 @@
+# Handbollsmatte
+
+Ett litet mattespel för barn. Räkna rätt på talet, få bollen och svep den i mål förbi målvakten innan matchklockan tar slut.
+
+**Spela:** https://bjorngadde.github.io/handbollsmatte/
+
+## Funktioner
+
+- Välj räknesätt (+ − × ÷), nivå (Lätt, Medel, Svår) och matchlängd (1–3 min)
+- Flicka bollen mot målet; mål nära stolparna ger extrapoäng ("Kryssen!")
+- Bonus ×2 / ×3 för svit av rätta svar
+- Felsvar visar rätt svar med prickrutnät (× ÷) eller uppdelningstips (+ −), och talet kommer tillbaka snart igen
+- Målvakten skrattar, firar, deppar – och retas om man funderar för länge
+- Timeout-knapp (pausar även automatiskt om man byter app)
+- Topplista per enhet (localStorage)
+- Utmaningslänkar: skicka din poäng till någon; inställningarna låses så att det blir rättvist
+
+## Utveckling
+
+```bash
+npm install
+npm run dev      # utvecklingsserver
+npm run build    # bygger dist/index.html (en enda fil)
+```
+
+React 18 + Vite + TypeScript. Planen ritas i ett `<canvas>` (`src/Court.tsx`), frågorna skapas i `src/questions.ts`, ljuden syntetiseras med Web Audio i `src/sound.ts`.
+
+### Publicering
+
+- **GitHub Pages:** varje push till `main` byggs och publiceras av `.github/workflows/deploy.yml`.
+- **Claude-sida:** `npm run build:claude` bygger samma spel men med utmaningslänkar som pekar på Claude-sidan.
+
+### Utmaningslänkar
+
+Allt ligger i adressens `#`-del, ingen server behövs:
+
+```
+#utm-<räknesätt>-<nivå>-<minuter>-<poäng>-<namn i hex>
+```
+
+Räknesätt kodas `a` (+), `s` (−), `m` (×), `d` (÷); nivå `0`–`2`. Se `src/challenge.ts`.
