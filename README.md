@@ -29,8 +29,9 @@ React 18 + Vite + TypeScript. Planen ritas i ett `<canvas>` (`src/Court.tsx`), f
 
 Spelet paketeras som Home Assistant-appen
 [Handbollsmatte i bjorngadde/home-assistant-apps](https://github.com/bjorngadde/home-assistant-apps/tree/main/handbollsmatte),
-som bygger en låst commit från `main` här. När du pushar till `main` öppnar Renovate en pull request
-där som flyttar till den nya commiten; merga den så erbjuder Home Assistant uppdateringen.
+som bygger en låst commit från `main` här. För att släppa en ny version: pusha till `main`, sätt
+sedan `HANDBOLLSMATTE_REF` i appens `Dockerfile` till den nya commiten, höj appens version och
+merga, så erbjuder Home Assistant uppdateringen.
 
 `npm run build:claude` bygger en variant vars utmaningslänkar pekar på spelets Claude-sida.
 
