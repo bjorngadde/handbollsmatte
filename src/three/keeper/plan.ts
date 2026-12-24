@@ -29,6 +29,7 @@ export interface Plan {
   tC: number; tPush: number; tLand: number; // seconds since the shot was released
   x0: number; vx: number; vy: number; roll: number; // root motion + body tilt
   wrong: boolean; // started leaning the wrong way, arrives late
+  clip?: boolean; // a captured save clip drives the body (the brain's own dive physics is off)
   lateral: boolean; // a real dive (body goes horizontal) vs reaching in place
 }
 

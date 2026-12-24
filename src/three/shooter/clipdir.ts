@@ -14,11 +14,11 @@ export class ShooterClips {
     const L = this.layer, lib = L.lib; if (!FX.clips) { if (this.on !== 'none') { L.stop(0.2); this.on = 'none'; } return; }
     const waiting = b.mode === 'ready' || b.mode === 'catch';
     if (b.mode === 'react' && b.result && this.on !== 'react') {
-      const goal = b.result === 'goal', pool = goal ? lib.names('celebrate') : lib.names('react').filter((n) => /sad|disap|shrug/.test(n) && !n.endsWith('~m'));
+      const goal = b.result === 'goal', pool = goal ? lib.names('celebrate') : lib.names('react').filter((n) => /sad|disap|shrug|miss/.test(n) && !n.endsWith('~m'));
       if (pool.length) { L.play(pool[Math.floor(b.rng2() * pool.length)], { weights: UP, rootGain: 0, blend: 0.25, fadeOut: 0.3, snap: true, rate: 1.1 }); this.on = 'react'; return; }
     }
     if (this.on === 'react' && b.mode !== 'react') { L.stop(0.25); this.on = 'none'; }
-    if (waiting && this.on === 'none' && !L.cur && lib.names('idle').length) { L.play(lib.names('idle')[0], { additive: true, loop: true, pingpong: true, weights: IDLE, blend: 0 }); this.on = 'idle'; }
+    if (waiting && this.on === 'none' && !L.cur && lib.names('idle').length) { L.play(lib.has('idle_keeper') ? 'idle_keeper' : lib.names('idle')[0], { additive: true, loop: true, pingpong: true, weights: IDLE, blend: 0 }); this.on = 'idle'; }
     else if (!waiting && this.on === 'idle') { L.stop(0.2); this.on = 'none'; }
   }
   reset() { this.layer.clear(); this.on = 'none'; }

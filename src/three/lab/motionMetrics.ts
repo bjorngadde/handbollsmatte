@@ -6,7 +6,7 @@ export interface MetricRun { maxW: number; maxBone: string; top: [string, number
 
 /** Dev-only: samples a rig every frame (call after the keeper updated) -> max angular velocity per bone (rad/s) and foot slide while planted (m). */
 export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW = 50, locked?: (i: number) => boolean) {
-  const names = [...rig.bones.keys()].filter((n) => !/^(index|middle|ring|pinky|thumb)_/.test(n));
+  const names = [...rig.bones.keys()].filter((n) => !/^(index|middle|ring|pinky|thumb)_|^spring_/.test(n));
   const prev = new Map<string, THREE.Quaternion>(), maxW = new Map<string, number>();
   const feet = ['foot_r', 'foot_l'].map((n) => ({ b: rig.bone(n), p: new THREE.Vector3(), has: false, was: false }));
   const v = new THREE.Vector3(), r: MetricRun = { maxW: 0, maxBone: '', top: [], pops: 0, log: [], floorSlide: 0, sunk: 0, slide: 0, plantedFrames: 0, footV: 0, minFootY: 9, frames: 0 };

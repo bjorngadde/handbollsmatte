@@ -17,7 +17,7 @@ import type { CharacterRig } from './rig';
  */
 
 export type ClipCategory = 'land' | 'getup' | 'idle' | 'react' | 'save' | 'celebrate' | 'fall' | 'step';
-export interface ClipInfo { category: ClipCategory; side: 'l' | 'r' | 'c'; frames: number; fps: number; contact?: number; loop: boolean; rootMotion: boolean; source: string }
+export interface ClipInfo { reach?: [number, number, number]; category: ClipCategory; side: 'l' | 'r' | 'c'; frames: number; fps: number; contact?: number; loop: boolean; rootMotion: boolean; source: string }
 export type Manifest = Record<string, ClipInfo>;
 export type Group = 'pelvis' | 'spine' | 'head' | 'armL' | 'armR' | 'legL' | 'legR';
 export const GROUPS: Group[] = ['pelvis', 'spine', 'head', 'armL', 'armR', 'legL', 'legR'];
@@ -62,6 +62,10 @@ export class Clip {
   yawStart = 0; yawEnd = 0;
   /** first time (s) the pelvis is above `riseH` of the standing height after starting low (get-ups), else 0 */
   riseT = 0;
+  /** how the body lies at the first / last frame, pelvis height there (m), and the pelvis' world travel (x = her left, z = forward) from frame 0 to the contact frame / the end */
+  /** world hand positions at the contact frame (x = her left, relative to the pelvis at frame 0 in x / z; y absolute): left, right */
+  handC = [V3(), V3()];
+  lieStart: 'up' | 'prone' | 'supine' | 'side' = 'up'; lieEnd: 'up' | 'prone' | 'supine' | 'side' = 'up'; h0 = 0; hEnd = 0; dContact = { x: 0, z: 0 }; dEnd = { x: 0, z: 0 };
   constructor(readonly name: string, readonly info: ClipInfo, readonly bones: string[], readonly n: number, readonly q: Float32Array, readonly pos: Float32Array) { this.dur = (n - 1) / info.fps; }
   private meanQ: Float32Array | null = null;
   /** mean local pose over the clip (normalised sum around frame 0): the rest the additive layer measures against */
@@ -128,7 +132,7 @@ export class ClipLibrary {
       pos[f * 3] = -c.pos[f * 3]; pos[f * 3 + 1] = c.pos[f * 3 + 1]; pos[f * 3 + 2] = c.pos[f * 3 + 2];
     }
     const side = c.info.side === 'l' ? 'r' : c.info.side === 'r' ? 'l' : 'c';
-    const m = new Clip(c.name + '~m', { ...c.info, side }, c.bones, c.n, out, pos); this.analyse(m); return m;
+    const m = new Clip(c.name + '~m', { ...c.info, side, reach: c.info.reach && [-c.info.reach[0], c.info.reach[1], c.info.reach[2]] }, c.bones, c.n, out, pos); this.analyse(m); return m;
   }
 
   /** foot plant flags: ankle low and slow */
@@ -136,7 +140,7 @@ export class ClipLibrary {
     const R = this.rest, N = R.names.length, nb = c.bones.length, slot = new Int16Array(N).fill(-1); c.bones.forEach((b, j) => { slot[R.idx.get(b)!] = j; });
     const W = R.names.map(Q), P = R.names.map(V3), tmp = Q(), ft = [R.idx.get('foot_l')!, R.idx.get('foot_r')!], pel = R.idx.get('pelvis')!;
     const ankle0 = (() => { const w = R.names.map(V3); for (let i = 0; i < N; i++) { w[i].copy(R.p[i]); if (R.parent[i] >= 0) w[i].applyQuaternion(R.wq[R.parent[i]]).add(w[R.parent[i]]); else w[i].set(0, 0, 0); } return w[ft[0]].y; })();
-    const h = new Float32Array(c.n * 2), x = new Float32Array(c.n * 4), pelY = new Float32Array(c.n);
+    const h = new Float32Array(c.n * 2), x = new Float32Array(c.n * 4), pelY = new Float32Array(c.n); let px0 = 0, pz0 = 0;
     for (let f = 0; f < c.n; f++) {
       for (let i = 0; i < N; i++) {
         const s = slot[i]; const l = s >= 0 ? tmp.fromArray(c.q, (f * nb + s) * 4) : R.q[i];
@@ -152,6 +156,13 @@ export class ClipLibrary {
         const yaw = Math.atan2(fwd.x, fwd.z); if (f === 0) c.yawStart = yaw; else c.yawEnd = yaw;
       }
       c.riseT = c.riseT || 0; pelY[f] = P[pel].y;
+      if (f === 0) { px0 = P[pel].x; pz0 = P[pel].z; }
+      if (f === c.info.contact) { c.dContact.x = P[pel].x - px0; c.dContact.z = P[pel].z - pz0; ['hand_l', 'hand_r'].forEach((n, k) => { c.handC[k].copy(P[R.idx.get(n)!]); c.handC[k].x -= px0; c.handC[k].z -= pz0; }); }
+      if (f === 0 || f === c.n - 1) {
+        const fr = _v.set(0, 0, 1).applyQuaternion(_q1.copy(W[pel]).multiply(_q2.copy(R.wq[pel]).invert()));
+        const lie = Math.abs(P[R.idx.get('head')!].y - P[pel].y) > 0.35 ? 'up' : fr.y < -0.45 ? 'prone' : fr.y > 0.45 ? 'supine' : 'side';
+        if (f === 0) { c.lieStart = lie; c.h0 = P[pel].y; } else { c.lieEnd = lie; c.hEnd = P[pel].y; c.dEnd.x = P[pel].x - px0; c.dEnd.z = P[pel].z - pz0; }
+      }
       for (let k = 0; k < 2; k++) { h[f * 2 + k] = P[ft[k]].y; x[f * 4 + k * 2] = P[ft[k]].x; x[f * 4 + k * 2 + 1] = P[ft[k]].z; }
     }
     const raw = new Uint8Array(c.n * 2);
@@ -238,6 +249,12 @@ export interface PlayOpts {
   lockFeet?: boolean;
   /** play the clip as offsets from its own mean pose, on top of the procedural pose (idles: weight shifts without changing the stance) */
   additive?: boolean;
+  /** root travel scaling (x = lateral, z = forward) up to the contact frame, and `post` for the travel after it */
+  rootScale?: { x: number; z: number; post: number };
+  /** playback rate after the contact frame (the landing / get-up part) */
+  rate2?: number;
+  /** rate clamp of the contact time-warp */
+  rateMin?: number; rateMax?: number;
   /** loops go forward then backward (clips that were not captured as loops) */
   pingpong?: boolean;
 }
@@ -274,7 +291,7 @@ export class ClipLayer {
   private lookBones: THREE.Bone[];
   private tail: THREE.Bone[]; // bones to blend, in hierarchy order
 
-  constructor(private rig: CharacterRig, readonly lib: ClipLibrary) {
+  constructor(readonly rig: CharacterRig, readonly lib: ClipLibrary) {
     this.pelvisB = rig.bone('pelvis');
     rig.group.updateMatrixWorld(true);
     const root = rig.bone('Root'); root.getWorldQuaternion(this.rootQ); this.rootInv.copy(this.rootQ).invert();
@@ -290,10 +307,11 @@ export class ClipLayer {
 
   /** is the layer currently changing the pose */
   get active() { return !!this.cur && (GROUPS.some((g) => this.wc[g] > 0.002) || GROUPS.some((g) => this.wt[g] > 0)); }
-  get clipTime() { return this.cur ? this.clipT0 + (this.time - this.t0) * this.rate : 0; }
+  private ct = 0;
+  get clipTime() { return this.cur ? this.ct : 0; }
   get done() { return !this.cur || this.ended; }
   /** time left until the clip ends (s of layer time) */
-  get remaining() { return this.cur ? (this.cur.dur - this.clipTime) / this.rate : 0; }
+  get remaining() { return this.cur ? (this.cur.dur - this.ct) / (this.opts.rate2 ?? this.rate) : 0; }
 
   private bind(c: Clip) {
     if (this.clipBones === c.bones) return;
@@ -317,9 +335,10 @@ export class ClipLayer {
     const tc = c.contactT;
     if (o.contactAt !== undefined && tc !== undefined) {
       const lead = o.contactAt - this.time, f0 = this.clipT0;
-      if (lead > 0.02) { this.rate = clamp((tc - f0) / lead, 0.6, 1.5); this.clipT0 = tc - this.rate * lead; } else { this.rate = o.rate ?? 1; this.clipT0 = tc - this.rate * lead; }
+      if (lead > 0.02) { this.rate = clamp((tc - f0) / lead, o.rateMin ?? 0.6, o.rateMax ?? 1.5); this.clipT0 = tc - this.rate * lead; } else { this.rate = o.rate ?? 1; this.clipT0 = tc - this.rate * lead; }
       this.clipT0 = Math.max(0, this.clipT0);
     }
+    this.ct = this.clipT0;
     const w = o.weights; this.fadeRate = 0; GROUPS.forEach((g) => { const v = w ? (w[g] ?? 0) : 1; this.wt[g] = v; if (o.snap) this.wc[g] = v; });
     // offsets: from-pose relative to the clip's first sampled pose
     this.p0.copy(this.offP);
@@ -348,14 +367,21 @@ export class ClipLayer {
   /** the clip's pelvis in world (xz relative to the clip start, rotated to the anchor's facing; y absolute), for sample pc */
   private clipWorldPelvis(c: Clip, pc: THREE.Vector3, out: THREE.Vector3, initial = false) {
     _w.copy(pc).applyQuaternion(this.rootQ).multiplyScalar(this.ratio); // clip pelvis in world axes (clip facing +z)
-    this.wRaw.copy(_w); if (initial) { this.w0.copy(_w); }
+    this.wRaw.copy(_w);
+    if (initial) { if (this.opts.rootScale) this.w0.set(c.pos[0], c.pos[1], c.pos[2]).applyQuaternion(this.rootQ).multiplyScalar(this.ratio); else this.w0.copy(_w); } // scaled travel is measured from the clip's first frame (dContact is)
     const gain = this.opts.rootGain ?? (c.info.rootMotion ? 1 : 0);
-    const dx = (_w.x - this.w0.x) * gain, dz = (_w.z - this.w0.z) * gain, cy = Math.cos(this.anchor.yaw), sy = Math.sin(this.anchor.yaw);
+    let dx = (_w.x - this.w0.x) * gain, dz = (_w.z - this.w0.z) * gain;
+    const rs = this.opts.rootScale;
+    if (rs) {
+      const tc = c.contactT, past = tc !== undefined && this.ct > tc, cx = c.dContact.x * this.ratio, cz = c.dContact.z * this.ratio;
+      dx = past ? rs.x * cx + rs.post * (dx - cx) : rs.x * dx; dz = past ? rs.z * cz + rs.post * (dz - cz) : rs.z * dz;
+    }
+    const cy = Math.cos(this.anchor.yaw), sy = Math.sin(this.anchor.yaw);
     return out.set(this.anchor.x + dx * cy + dz * sy, _w.y, this.anchor.z - dx * sy + dz * cy);
   }
   private w0 = V3(); private wRaw = V3();
   /** the owner moved its root by the clip's travel so far: restart the clip's horizontal delta from here (no double counting) */
-  commitRoot() { this.w0.copy(this.wRaw); }
+  commitRoot() { this.w0.copy(this.wRaw); if (this.opts.rootScale) this.opts = { ...this.opts, rootScale: undefined }; }
   /** the clip's world pelvis of the last update */
   get pelvisWorld() { return this.pw; }
   /** world position of the pelvis bone right now */
@@ -365,6 +391,7 @@ export class ClipLayer {
   update(dt: number) {
     this.time += dt;
     const c = this.cur; if (!c) return;
+    this.ct += dt * (c.contactT !== undefined && this.ct > c.contactT && this.opts.rate2 ? this.opts.rate2 : this.rate);
     // weights ease toward their targets
     const k = 1 - Math.exp(-dt * (this.fadeRate || 14));
     for (const g of GROUPS) this.wc[g] += (this.wt[g] - this.wc[g]) * k;
@@ -405,6 +432,7 @@ export class ClipLayer {
     // ---- ground + feet ----
     this.rig.group.updateMatrixWorld(true);
     if (this.ground && wp > 0.002) this.groundClamp(dt, wp);
+    this.armIK();
     this.footLock(dt, c);
   }
 
@@ -434,6 +462,16 @@ export class ClipLayer {
   }
 
   /** feet the clip plants stay where they first touched (two-bone IK on the leg, the pelvis stays) */
+  /** hand targets (world) the owner wants the arms to reach: blended in by `w`, the correction is clamped to `maxDist` so a clip never teleports a hand */
+  readonly reach = [0, 1].map(() => ({ w: 0, t: V3(), max: 0.35 }));
+  private armIK() {
+    for (let i = 0; i < 2; i++) {
+      const r = this.reach[i]; if (r.w < 0.01) continue;
+      const sd = i ? 'l' : 'r', hand = this.rig.bone(`hand_${sd}`);
+      hand.getWorldPosition(_ank); _tgt.subVectors(r.t, _ank); const d = _tgt.length(); if (d > r.max) _tgt.multiplyScalar(r.max / d);
+      this.solve2(this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand, _tgt.add(_ank), r.w * this.wc[i ? 'armL' : 'armR']);
+    }
+  }
   private footLock(dt: number, c: Clip) {
     const t = this.clipClamped();
     for (let i = 0; i < 2; i++) {
@@ -450,8 +488,8 @@ export class ClipLayer {
   }
 
   /** world-space two-bone IK for thigh/calf/foot toward `target` (keeps the knee's bend side; the foot keeps its world rotation) */
-  private solveLeg(sd: string, target: THREE.Vector3, w: number) {
-    const th = this.rig.bone(`thigh_${sd}`), ca = this.rig.bone(`calf_${sd}`), ft = this.rig.bone(`foot_${sd}`);
+  private solveLeg(sd: string, target: THREE.Vector3, w: number) { this.solve2(this.rig.bone(`thigh_${sd}`), this.rig.bone(`calf_${sd}`), this.rig.bone(`foot_${sd}`), target, w); }
+  private solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number) {
     th.getWorldPosition(_hip); ca.getWorldPosition(_knee); ft.getWorldPosition(_ank);
     const La = _hip.distanceTo(_knee), Lb = _knee.distanceTo(_ank);
     _tgt.copy(_ank).lerp(target, w).sub(_hip);

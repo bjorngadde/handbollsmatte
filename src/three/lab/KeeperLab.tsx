@@ -70,7 +70,7 @@ function ballStep(dt: number, api: KeeperHandle) {
         b.pos.copy(cl).addScaledVector(cap, R);
         const rel = b.vel.clone().sub(c.vel ?? new THREE.Vector3()).dot(cap);
         if (rel < 0) { b.vel.addScaledVector(cap, -(1 + 0.45) * rel); }
-        if (!sim.touchedOnce) { sim.touchedOnce = true; api.touched({ point: b.pos.clone(), part: c.part }); sim.result = 'save'; }
+        if (!sim.touchedOnce) { sim.touchedOnce = true; (sim as any).touchPart = c.part; (sim as any).touchAt = b.pos.clone(); api.touched({ point: b.pos.clone(), part: c.part }); sim.result = 'save'; }
       }
     }
     // posts / bar
@@ -151,12 +151,49 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       idle: (t: number) => { sim.paused = true; run(null, t); },
       auto: (a: boolean) => { sim.autoMood = a; },
       ctl: () => api.current,
+      clipInfo: () => [...A().clips()!.lib.clips.values()].filter((c) => !c.name.endsWith('~m')).map((c) => [c.name, c.dur.toFixed(2), c.info.contact, c.lieStart, c.lieEnd, c.h0.toFixed(2), c.hEnd.toFixed(2), c.dContact.x.toFixed(2), c.dContact.z.toFixed(2), c.dEnd.x.toFixed(2), c.dEnd.z.toFixed(2), c.yawStart.toFixed(2), c.yawEnd.toFixed(2)].join(' ')),
       clipNames: () => (A().clips() ? [...A().clips()!.lib.clips.keys()] : []),
       /** pose the raw clip (all groups) at clip time t, in place */
       clipAt: (name: string, t: number, o: PlayOpts = {}) => { sim.paused = true; const L = A().clips()!; L.anchor.x = 0; L.anchor.z = KEEPER_HOME.z; L.anchor.yaw = 0; L.play(name, { snap: true, blend: 0, hold: true, from: t, rate: 0, ...o }); A().update(1 / 60, frameFor()); },
 
       fx: (o: boolean | Partial<typeof FX>) => { setFx(o); return { ...FX }; },
       /** dev: scrub a scenario at 60 Hz and report max angular velocity per bone + foot slide while planted */
+      /** dev: save-rate sweep with the real rig + clips (like reach.test.ts, but through bones/colliders): random shots at 12 m/s */
+      sweep: (level: Level, N = 100, seed0 = 1, clipsOn = true) => {
+        sim.autoMood = false; sim.paused = true; sim.level = level; sim.goals = 0; const st = { n: 0, s: 0, cn: 0, cs: 0, nn: 0, ns: 0 }; const types: Record<string, number[]> = {};
+        let r = seed0 * 7919; const rnd = () => { r = (r * 1664525 + 1013904223) >>> 0; return r / 4294967296; };
+        setFx({ clips: clipsOn });
+        for (let i = 0; i < N; i++) {
+          const x = (rnd() * 2 - 1) * (GOAL_HALF - 0.05), y = 0.1 + rnd() * (GOAL_H - 0.2);
+          A().reset(i + 1); sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
+          for (let k = 0; k < 40; k++) step(1 / 60);
+          fire(x, y, 12, A()); const nm = () => A().clipDir()?.saveName || 'proc';
+          for (let k = 0; k < 80 && !sim.touchedOnce && sim.result !== 'goal' && sim.result !== 'miss'; k++) step(1 / 60);
+          const ok = sim.touchedOnce; st.n++; if (ok) st.s++;
+          if (GOAL_HALF - Math.abs(x) < 0.4) { st.cn++; if (ok) st.cs++; }
+          if (Math.abs(x) < 0.5) { st.nn++; if (ok) st.ns++; }
+          if (ok && GOAL_HALF - Math.abs(x) < 0.4) (types['_corner'] as any as string[] ?? ((types['_corner'] as any) = [])).push(`${x.toFixed(2)},${y.toFixed(2)} ${(sim as any).touchPart} P=${A().brain().plan?.P.x.toFixed(2)},${A().brain().plan?.P.y.toFixed(2)} ${nm()} bx=${A().brain().x.toFixed(2)}`);
+          const k = nm(); (types[k] ??= [0, 0, 0, 0])[0]++; { const mi = A().clipDir()?.miss ?? -1; if (mi >= 0) { types[k][2] += mi; types[k][3]++; } } if (ok) types[k][1]++;
+        }
+        sim.autoMood = true; setFx({ clips: true }); reset();
+        return { level, ...st, rate: +(st.s / st.n * 100).toFixed(0), corners: +(st.cs / Math.max(1, st.cn) * 100).toFixed(0), near: +(st.ns / Math.max(1, st.nn) * 100).toFixed(0), types };
+      },
+      missDump: (level: Level, shots: number[][]) => {
+        sim.autoMood = false; sim.paused = true; sim.level = level; const out: string[] = [];
+        for (const [x, y] of shots) { A().reset(40); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false; for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); const d = A().clipDir()!; out.push(`${x},${y} ${sim.touchedOnce ? 'SAVE' : 'miss'} ${d.saveName} d=${d.miss.toFixed(2)} ${d.missV}`); }
+        sim.autoMood = true; reset(); return out;
+      },
+      /** dev: save grid (rows y, columns x), 3 seeds each: digits = saves; plus the clip chosen */
+      grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2]) => {
+        sim.autoMood = false; sim.paused = true; sim.level = level; setFx({ clips: clipsOn }); const rows: string[] = [];
+        for (const y of ys) { const cells: string[] = [];
+          for (const x of xs) { let n = 0, nm = '';
+            for (let k = 0; k < 3; k++) { A().reset(40 + k); sim.t = 0; sim.mood = 'idle'; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
+              for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); if (sim.touchedOnce) n++; if (k === 0) nm = (A().clipDir()?.saveName || 'proc').replace('save_', '').slice(0, 9); }
+            cells.push(`${n}:${nm}`.padEnd(13)); }
+          rows.push(`y=${y} ` + cells.join(' ')); }
+        sim.autoMood = true; setFx({ clips: true }); reset(); return rows;
+      },
       /** dev: per-frame foot jumps (> 4 cm) of a shot scenario, with the clip director's stage */
       feetTrace: (x: number, y: number, T = 6.5) => {
         sim.autoMood = false; sim.paused = true; reset(); const rig = A().rig()!, v = new THREE.Vector3(), out: string[] = [], prev = [new THREE.Vector3(), new THREE.Vector3()];

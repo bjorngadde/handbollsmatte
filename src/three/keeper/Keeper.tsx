@@ -63,7 +63,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   useImperativeHandle(ref, () => ({
     update(dt: number, f: KeeperFrame) {
       const b = brain.current; b.update(dt, f); if (f.ball?.vel) ballVel.copy(f.ball.vel);
-      if (rig) { if (dir) { dir.b === b || (dir.b = b); dir.pre(dt); } rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); layer?.update(dt); phys?.update(dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
+      if (rig) { if (dir) { dir.b === b || (dir.b = b); dir.pre(dt); } rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); layer?.update(dt); dir?.post(); phys?.update(dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
       else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
     },
     colliders: () => brain.current.caps,

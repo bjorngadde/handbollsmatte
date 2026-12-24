@@ -142,16 +142,16 @@ export class KeeperBrain {
       case 'crouch': {
         const pl = this.plan!; kappa = 1.7; lateralFree = false;
         savePose(pl, 'crouch', s - pl.tC, this.goal); anticipate(this, pl, s);
-        if (pl.wrong) this.vx += (-pl.side * 0.9 - this.vx) * Math.min(1, dt * 10); else this.vx *= Math.exp(-dt * 8);
-        if (s >= pl.tPush) { this.phase = 'air'; this.vy = pl.vy; this.vx = 0; }
+        if (pl.clip) this.vx = 0; else if (pl.wrong) this.vx += (-pl.side * 0.9 - this.vx) * Math.min(1, dt * 10); else this.vx *= Math.exp(-dt * 8);
+        if (s >= pl.tPush) { this.phase = 'air'; this.vy = pl.clip ? 0 : pl.vy; this.vx = 0; }
         break;
       }
       case 'air': {
         const pl = this.plan!; kappa = 1.9; plantGoal = pl.type === 'flinch' ? 1 : 0; lateralFree = false;
         savePose(pl, 'air', 0, this.goal);
         const tau = s - pl.tPush;
-        this.vx = pl.vx * Math.min(1, tau / 0.12);
-        if (pl.vy > 0) { this.vy -= G * dt; this.y += this.vy * dt; if (this.y <= 0 && this.vy < 0) { this.y = 0; this.land(); } }
+        this.vx = pl.clip ? 0 : pl.vx * Math.min(1, tau / 0.12);
+        if (pl.vy > 0 && !pl.clip) { this.vy -= G * dt; this.y += this.vy * dt; if (this.y <= 0 && this.vy < 0) { this.y = 0; this.land(); } }
         else if (s >= pl.tLand) this.land();
         break;
       }
