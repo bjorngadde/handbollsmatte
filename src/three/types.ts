@@ -91,3 +91,26 @@ export interface BallViewApi {
   /** Copy the sim into the mesh, advance roll / trail. */
   sync(dt: number, sim: BallSim, phase: BallPhase): void;
 }
+
+/** What the shooter (third-person player) gets every frame. */
+export interface ShooterFrame {
+  /** hidden: no ball (a question is up), ready: holding the ball, drag: player is lining up, flying: just thrown, done */
+  phase: BallPhase;
+  /** while dragging: how far the player has pulled (0..1) and where they seem to aim on the goal plane */
+  drag: { pull: number; aim: THREE.Vector3 | null } | null;
+  ball: THREE.Vector3; // for her eyes
+  time: number;
+}
+
+/** Imperative handle of <Shooter/>. The game loop drives it. */
+export interface ShooterApi {
+  update(dt: number, f: ShooterFrame): void;
+  /** World position of the ball in her throwing hand (valid after update); the game parks the ball there. */
+  hand(out: THREE.Vector3): THREE.Vector3;
+  /** The release: the ball leaves her hand now with this shot; she whips the arm through and follows through. */
+  throw(shot: { aim: THREE.Vector3; speed: number; curve: number }): void;
+  /** After the result: celebrate a goal, react to a save / miss. */
+  outcome(r: ShotResult): void;
+  root(out: THREE.Vector3): THREE.Vector3;
+  headTop(out: THREE.Vector3): THREE.Vector3;
+}

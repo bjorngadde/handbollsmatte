@@ -39,3 +39,6 @@ export const CAM_HOME = { pos: new THREE.Vector3(0, 2.2, 10.4), look: new THREE.
 /** Typical shot speeds (m/s). Slower than real handball so the keeper's reaction is visible. */
 export const SHOT_SPEED_MIN = 9.5; // about the slowest throw that still reaches the goal from 7 m
 export const SHOT_SPEED_MAX = 17;
+
+/** Third-person view: where the shooter stands (just behind the 7 m line, a little left so her right hand is central). */
+export const SHOOTER_SPOT = new THREE.Vector3(-0.22, 0, 7.75);

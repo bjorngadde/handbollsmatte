@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALL_READY, CAM_HOME } from './constants';
+import { BALL_READY, CAM_HOME, SHOOTER_SPOT } from './constants';
 
 /*
  * The camera director: a TV-style camera operator. The game tells it what is happening (set a shot),
@@ -28,12 +28,26 @@ function spring(x: THREE.Vector3, vel: THREE.Vector3, target: THREE.Vector3, w: 
   }
 }
 
+export type View = 'fp' | 'tp'; // first person (the shooter's eyes) or third person (over the shooter's shoulder)
+
+/** Home camera per view. Third person: behind and right of the shooter, over her throwing shoulder. */
+export const HOME: Record<View, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
+  fp: CAM_HOME,
+  tp: { pos: SHOOTER_SPOT.clone().add(new THREE.Vector3(0.97, 2.0, 2.55)), look: new THREE.Vector3(0.05, 0.85, 0) },
+};
+
 export class Director {
   shot: Shot = 'home';
+  private home = CAM_HOME;
   shotT = 0;
   side = 1; // which side cut-aways favour
   private pos = CAM_HOME.pos.clone();
   private look = CAM_HOME.look.clone();
+
+  constructor(view: View = 'fp') {
+    this.home = HOME[view];
+    this.pos.copy(this.home.pos); this.look.copy(this.home.look);
+  }
   private pv = v();
   private lv = v();
   private fov = 40;
@@ -55,7 +69,7 @@ export class Director {
 
   /** Vertical fov that keeps the goal plus some margin across the frame in narrow portrait views. */
   private homeFov() {
-    const half = Math.atan(2.25 / CAM_HOME.pos.z);
+    const half = Math.atan(2.25 / this.home.pos.z);
     const vf = 2 * Math.atan(Math.tan(half) / this.aspect) * THREE.MathUtils.RAD2DEG;
     return THREE.MathUtils.clamp(vf, 34, 58);
   }
@@ -67,8 +81,8 @@ export class Director {
       case 'home':
       case 'drag': {
         const tall = THREE.MathUtils.clamp((0.75 - this.aspect) / 0.3, 0, 1); // 0 at 3:4, 1 at ~1:2
-        this.tPos.copy(CAM_HOME.pos);
-        this.tLook.copy(CAM_HOME.look);
+        this.tPos.copy(this.home.pos);
+        this.tLook.copy(this.home.look);
         // tall screens: look a little lower so the goal sits in the upper half and the ball stays in view
         this.tLook.y -= 0.2 * tall;
         if (this.shot === 'drag') { this.tPos.z -= 0.4; this.tPos.y -= 0.06; fov -= 2.5; w = 2.2; }
@@ -81,8 +95,9 @@ export class Director {
       case 'flight': {
         // dolly forward after the ball and turn towards it, but never lose the goal
         const k = THREE.MathUtils.clamp((BALL_READY.z - c.ball.z) / BALL_READY.z, 0, 1);
-        this.tPos.set(CAM_HOME.pos.x + c.ball.x * 0.18, CAM_HOME.pos.y - 0.1 * k, CAM_HOME.pos.z - 2.0 * k);
-        this.tLook.copy(CAM_HOME.look).lerp(c.ball, 0.3);
+        const h = this.home;
+        this.tPos.set(h.pos.x * (1 - 0.5 * k) + c.ball.x * 0.18, h.pos.y - 0.1 * k, h.pos.z - 2.0 * k);
+        this.tLook.copy(h.look).lerp(c.ball, 0.3);
         fov -= 4 * k; w = 4.5;
         break;
       }
