@@ -172,8 +172,10 @@ export class ClipLibrary {
 
   /** build from glTF animations (clips.glb) + manifest; `scene` holds the armature the clips were authored on */
   static from(scene: THREE.Object3D, anims: THREE.AnimationClip[], manifest: Manifest) {
-    let root: THREE.Object3D | undefined; scene.traverse((o) => { if (!root && o.name === 'Root' && (o as THREE.Bone).isBone) root = o; });
+    let root: THREE.Object3D | undefined; scene.traverse((o) => { if (!root && o.name === 'Root') root = o; });
     if (!root) throw new Error('clips: no Root bone');
+    // clips.glb carries no skinned mesh, so GLTFLoader makes plain nodes rather than bones: treat its joints as bones
+    root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) (o as { isBone?: boolean }).isBone = true; });
     root.updateWorldMatrix(true, true);
     const rest = new RestPose(root); rest.rootQ.copy(root.getWorldQuaternion(Q())); rest.wq.forEach((w, i) => { if (rest.parent[i] < 0) w.copy(rest.rootQ); else w.copy(rest.wq[rest.parent[i]]).multiply(rest.q[i]); });
     const driven = new Set<string>(); anims.forEach((a) => a.tracks.forEach((t) => { const n = t.name.split('.')[0]; if (t.name.endsWith('.quaternion') && rest.idx.has(n) && groupOf(n)) driven.add(n); }));

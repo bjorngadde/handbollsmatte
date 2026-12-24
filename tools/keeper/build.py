@@ -366,6 +366,132 @@ def make_kit(h, c):
     return pieces
 
 
+# ---------------------------------------------------------------- spring bones
+# Extra deform bones the game simulates with spring physics (names start with spring_): a ponytail chain, the jersey
+# hem and the shorts flare. They are added to the rest pose without moving anything, and the cloth/hair vertices are
+# weighted to them with a smooth fall-off from the attachment, so animation is unchanged until the physics moves them.
+def smoothstep(t):
+    t = min(1.0, max(0.0, t)); return t * t * (3 - 2 * t)
+
+
+def add_bones(rig, specs):
+    """specs: (name, parent, head, tail, connect_to_parent_tail)."""
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = rig.data.edit_bones
+    for name, parent, head, tail, connect in specs:
+        b = eb.new(name); b.head = Vector(head); b.tail = Vector(tail); b.roll = 0.0
+        b.parent = eb[parent]; b.use_connect = connect; b.use_deform = True
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def apply_spring(obj, spring):
+    """spring: {vertex: (fraction S, {spring_bone: share})}. Existing weights are scaled by 1-S, the strongest ones
+    are kept so a vertex never exceeds 4 influences (the glTF limit), and the spring bones get S split by share."""
+    for name in {n for _, (_, sh) in spring.items() for n in sh}:
+        if name not in obj.vertex_groups: obj.vertex_groups.new(name=name)
+    names = {g.index: g.name for g in obj.vertex_groups}
+    # only real bones compete for the 4 influences: MPFB also keeps helper groups (body, Left, Right, ...) at weight 1,
+    # which would otherwise push the bone weights out and leave the vertex to the exporter's 'neutral_bone'
+    bones = {b.name for b in obj.parent.data.bones} if obj.parent and obj.parent.type == 'ARMATURE' else set(names.values())
+    for vi, (S, share) in spring.items():
+        v = obj.data.vertices[vi]
+        cur = {names[g.group]: g.weight for g in v.groups if names[g.group] not in share and names[g.group] in bones}
+        tot = sum(cur.values()) or 1.0
+        keep = dict(sorted(cur.items(), key=lambda kv: -kv[1])[:max(1, 4 - len(share))])
+        ktot = sum(keep.values()) or 1.0
+        new = {k: w / ktot * (1 - S) for k, w in keep.items()}
+        st = sum(share.values())
+        for k, w in share.items(): new[k] = new.get(k, 0) + S * w / st
+        for g in list(v.groups):
+            if names[g.group] in bones and names[g.group] not in new: obj.vertex_groups[g.group].remove([vi])
+        for k, w in new.items(): obj.vertex_groups[k].add([vi], w, 'REPLACE')
+
+
+def add_spring_bones(h, pieces, c):
+    rig = h.parent
+    B = rig.data.bones
+    specs, jobs = [], []
+    # --- ponytail: a 4-bone chain from the hair tie down the tail (only for ponytail hairstyles)
+    hair = next((o for o in bpy.data.objects if o.type == 'MESH' and 'ponytail' in o.name.lower()), None)
+    if hair is not None:
+        co = [v.co.copy() for v in hair.data.vertices]
+        zs = sorted(p.z for p in co); bottom = zs[0]
+        # the tie sits on the back of the head a little above the head joint (characters face -Y, so behind is +Y).
+        # (Searching up from the tip for where the hair widens fails: this ponytail is already wide at its tip.)
+        head = B['head'].head_local
+        tie_z = head.z + 0.06
+        sel = lambda lo, hi: [p for p in co if lo <= p.z < hi and p.y > head.y + 0.04 and abs(p.x) < 0.045]
+        top_c = sum((p for p in sel(tie_z - 0.03, tie_z + 0.01)), Vector()) / max(1, len(sel(tie_z - 0.03, tie_z + 0.01)))
+        tip_c = sum((p for p in sel(bottom, bottom + 0.03)), Vector()) / max(1, len(sel(bottom, bottom + 0.03)))
+        top_c.x = tip_c.x = 0.0
+        pts = [top_c.lerp(tip_c, i / 4) for i in range(5)]
+        tip_ext = pts[4] + (pts[4] - pts[3]) * 0.3
+        pts[4] = pts[4]
+        for i in range(4):
+            specs.append((f'spring_hair_{i + 1:02d}', 'head' if i == 0 else f'spring_hair_{i:02d}', pts[i], pts[i + 1], i > 0))
+        jobs.append(('hair', hair, tie_z, top_c, tip_c))
+    # --- jersey hem: four bones (front, back, left, right) hanging from the pelvis
+    jer = pieces['jersey']
+    jv = [v.co.copy() for v in jer.data.vertices]
+    hem = min(p.z for p in jv)
+    ring = [p for p in jv if p.z < hem + 0.03]
+    cx = sum(p.x for p in ring) / len(ring); cy = sum(p.y for p in ring) / len(ring)
+    dirs = {'f': Vector((0, -1, 0)), 'b': Vector((0, 1, 0)), 'l': Vector((1, 0, 0)), 'r': Vector((-1, 0, 0))}
+    anchors = {}
+    for k, d in dirs.items():
+        r = max((Vector((p.x - cx, p.y - cy, 0)).dot(d) for p in ring))
+        a = Vector((cx, cy, 0)) + d * (r - 0.012)
+        anchors[k] = a
+        specs.append((f'spring_hem_{k}', 'pelvis', (a.x, a.y, hem + 0.09), (a.x, a.y, hem - 0.03), False))
+    jobs.append(('hem', jer, hem, Vector((cx, cy, 0)), dirs))
+    # --- shorts flare: one bone per leg at the outer hem of the shorts
+    sh = pieces['shorts']
+    sv = [v.co.copy() for v in sh.data.vertices]
+    sh_hem = min(p.z for p in sv)
+    for s_, sign in (('l', 1), ('r', -1)):
+        leg = [p for p in sv if p.x * sign > 0.01 and p.z < sh_hem + 0.03]
+        lc = sum(leg, Vector()) / len(leg)
+        specs.append((f'spring_shorts_{s_}', f'thigh_{s_}', (lc.x, lc.y, sh_hem + 0.10), (lc.x, lc.y, sh_hem - 0.02), False))
+        jobs.append(('shorts', sh, sh_hem, s_, sign))
+    add_bones(rig, specs)
+
+    for job in jobs:
+        kind, obj = job[0], job[1]
+        spring = {}
+        if kind == 'hair':
+            _, _, tie_z, top_c, tip_c = job
+            L = max(1e-4, top_c.z - tip_c.z)
+            for v in obj.data.vertices:
+                if v.co.y < 0.03 or v.co.z > tie_z + 0.01: continue
+                u = min(4.0, max(0.0, (tie_z - v.co.z) / L * 4))  # position along the chain, in bones
+                S = smoothstep(u / 0.8) * 0.98
+                if S < 0.01: continue
+                share = {f'spring_hair_{i + 1:02d}': max(0.0, 1 - abs(u - (i + 0.5))) for i in range(4)}
+                share = {k: w for k, w in share.items() if w > 0.01}
+                if share: spring[v.index] = (S, share)
+        elif kind == 'hem':
+            _, _, hem_z, ctr, dirs_ = job
+            for v in obj.data.vertices:
+                f = 1 - (v.co.z - hem_z) / 0.16
+                if f <= 0: continue
+                d = Vector((v.co.x - ctr.x, v.co.y - ctr.y, 0))
+                if d.length < 1e-5: continue
+                d.normalize()
+                share = {f'spring_hem_{k}': max(0.0, d.dot(dv)) ** 2 for k, dv in dirs_.items()}
+                share = {k: w for k, w in share.items() if w > 0.02}
+                share = dict(sorted(share.items(), key=lambda kv: -kv[1])[:2])
+                spring[v.index] = (smoothstep(f) * 0.9, share)
+        else:
+            _, _, hem_z, s_, sign = job
+            for v in obj.data.vertices:
+                f = 1 - (v.co.z - hem_z) / 0.16
+                if f <= 0 or v.co.x * sign < -0.005: continue
+                spring[v.index] = (smoothstep(f) * 0.85, {f'spring_shorts_{s_}': 1.0})
+        apply_spring(obj, spring)
+    print('spring bones', [b.name for b in B if b.name.startswith('spring_')])
+
+
 def main():
     chars = json.load(open(os.path.join(HERE, 'characters.json')))
     c = chars[CHAR]
@@ -374,6 +500,7 @@ def main():
     add_expressions(h)
     ExportService.bake_modifiers_remove_helpers(h, bake_masks=True)
     pieces = make_kit(h, c)
+    add_spring_bones(h, pieces, c)
     for o in bpy.data.objects:  # Blender 5 creates shape keys at 1.0
         if o.type == 'MESH' and o.data.shape_keys:
             for k in o.data.shape_keys.key_blocks: k.value = 0.0

@@ -1,0 +1,224 @@
+{
+ "clips": [
+  {
+   "name": "land_face_l",
+   "mirror": "land_face_r",
+   "side": "l",
+   "src": "90_16",
+   "t0": 2.3,
+   "t1": 5.0,
+   "cat": "land",
+   "contact": "low",
+   "note": "belly flop after a dive"
+  },
+  {
+   "name": "fall_back",
+   "src": "90_17",
+   "t0": 1.8,
+   "t1": 4.2,
+   "cat": "fall",
+   "contact": "low",
+   "note": "slips and lands on the back"
+  },
+  {
+   "name": "fall_sit",
+   "src": "90_18",
+   "t0": 0.4,
+   "t1": 2.6,
+   "cat": "fall",
+   "contact": "low",
+   "note": "legs pulled away, lands on the back"
+  },
+  {
+   "name": "getup_belly",
+   "mirror": "getup_belly_r",
+   "side": "l",
+   "src": "77_16",
+   "t0": 0.1,
+   "t1": 5.3,
+   "cat": "getup",
+   "note": "starts on the belly, up into a ready stance",
+   "yaw_ref": "last"
+  },
+  {
+   "name": "getup_face",
+   "src": "140_01",
+   "t0": 0.15,
+   "t1": 6.6,
+   "cat": "getup",
+   "yaw_ref": "last"
+  },
+  {
+   "name": "getup_side_l",
+   "mirror": "getup_side_r",
+   "side": "l",
+   "src": "140_03",
+   "t0": 0.15,
+   "t1": 7.6,
+   "cat": "getup",
+   "yaw_ref": "last"
+  },
+  {
+   "name": "getup_back",
+   "src": "140_08",
+   "t0": 0.15,
+   "t1": 6.6,
+   "cat": "getup",
+   "yaw_ref": "last"
+  },
+  {
+   "name": "idle_ready",
+   "src": "77_03",
+   "t0": 1.2,
+   "t1": 7.0,
+   "cat": "idle",
+   "loop": true,
+   "note": "athletic ready stance",
+   "root": false
+  },
+  {
+   "name": "idle_wait",
+   "src": "141_20",
+   "t0": 0.8,
+   "t1": 6.0,
+   "cat": "idle",
+   "loop": true,
+   "root": false
+  },
+  {
+   "name": "idle_look",
+   "src": "77_01",
+   "t0": 0.5,
+   "t1": 8.8,
+   "cat": "idle",
+   "loop": true,
+   "note": "looking around",
+   "root": false
+  },
+  {
+   "name": "react_upset",
+   "src": "79_74",
+   "t0": 0.3,
+   "t1": 5.5,
+   "cat": "react",
+   "root": false
+  },
+  {
+   "name": "react_sad",
+   "src": "79_71",
+   "t0": 0.3,
+   "t1": 6.0,
+   "cat": "react",
+   "root": false
+  },
+  {
+   "name": "react_shrug",
+   "src": "141_21",
+   "t0": 0.1,
+   "t1": 2.2,
+   "cat": "react",
+   "root": false
+  },
+  {
+   "name": "react_duck",
+   "mirror": "react_duck_r",
+   "side": "l",
+   "src": "77_09",
+   "t0": 0.5,
+   "t1": 4.5,
+   "cat": "react",
+   "root": false
+  },
+  {
+   "name": "react_cheer",
+   "src": "79_69",
+   "t0": 0.8,
+   "t1": 1.9,
+   "cat": "celebrate",
+   "root": false
+  },
+  {
+   "name": "celebrate_arms",
+   "src": "79_69",
+   "t0": 2.5,
+   "t1": 3.9,
+   "cat": "celebrate",
+   "root": false
+  },
+  {
+   "name": "catch_chest",
+   "src": "143_20",
+   "t0": 0.3,
+   "t1": 2.4,
+   "cat": "save",
+   "contact_t": 1.3,
+   "root": false
+  },
+  {
+   "name": "hop_side_l",
+   "mirror": "hop_side_r",
+   "side": "l",
+   "src": "141_05",
+   "t0": 0.55,
+   "t1": 1.5,
+   "cat": "save"
+  },
+  {
+   "name": "land_dive_l",
+   "mirror": "land_dive_r",
+   "side": "l",
+   "compose": "dive",
+   "cat": "land",
+   "contact": "low",
+   "root": true,
+   "hops": [
+    "hop_side_l",
+    "hop_side_r"
+   ],
+   "sides": [
+    "getup_side_l",
+    "getup_side_r"
+   ],
+   "source": "cmu 141_05 (take-off) + 140_03 (side-lying pose), composed",
+   "note": "sideways dive towards +X (keeper's left), lands on her side and slides"
+  },
+  {
+   "name": "step_side_l",
+   "mirror": "step_side_r",
+   "side": "l",
+   "src": "83_19",
+   "t0": 0.1,
+   "t1": 2.6,
+   "cat": "step"
+  },
+  {
+   "name": "step_shuffle_l",
+   "mirror": "step_shuffle_r",
+   "side": "l",
+   "src": "141_33",
+   "t0": 1.0,
+   "t1": 6.0,
+   "cat": "step",
+   "loop": true
+  },
+  {
+   "name": "step_back",
+   "src": "143_39",
+   "t0": 0.5,
+   "t1": 8.0,
+   "cat": "step",
+   "loop": true
+  },
+  {
+   "name": "block_r",
+   "mirror": "block_l",
+   "side": "r",
+   "src": "144_26",
+   "t0": 5.1,
+   "t1": 6.7,
+   "cat": "save",
+   "root": false,
+   "note": "arm block, martial arts clip"
+  }
+ ]
+}

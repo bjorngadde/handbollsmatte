@@ -1,0 +1,309 @@
+{
+ "land_face_l": {
+  "category": "land",
+  "side": "l",
+  "frames": 82,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 90_16",
+  "contact": 42,
+  "note": "belly flop after a dive"
+ },
+ "land_face_r": {
+  "category": "land",
+  "side": "r",
+  "frames": 82,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 90_16 (mirrored)",
+  "contact": 42,
+  "note": "belly flop after a dive"
+ },
+ "fall_back": {
+  "category": "fall",
+  "side": "c",
+  "frames": 73,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 90_17",
+  "contact": 54,
+  "note": "slips and lands on the back"
+ },
+ "fall_sit": {
+  "category": "fall",
+  "side": "c",
+  "frames": 67,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 90_18",
+  "contact": 17,
+  "note": "legs pulled away, lands on the back"
+ },
+ "getup_belly": {
+  "category": "getup",
+  "side": "l",
+  "frames": 157,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 77_16",
+  "note": "starts on the belly, up into a ready stance"
+ },
+ "getup_belly_r": {
+  "category": "getup",
+  "side": "r",
+  "frames": 157,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 77_16 (mirrored)",
+  "note": "starts on the belly, up into a ready stance"
+ },
+ "getup_face": {
+  "category": "getup",
+  "side": "c",
+  "frames": 194,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 140_01"
+ },
+ "getup_side_l": {
+  "category": "getup",
+  "side": "l",
+  "frames": 224,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 140_03"
+ },
+ "getup_side_r": {
+  "category": "getup",
+  "side": "r",
+  "frames": 224,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 140_03 (mirrored)"
+ },
+ "getup_back": {
+  "category": "getup",
+  "side": "c",
+  "frames": 194,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 140_08"
+ },
+ "idle_ready": {
+  "category": "idle",
+  "side": "c",
+  "frames": 130,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "cmu 77_03",
+  "note": "athletic ready stance"
+ },
+ "idle_wait": {
+  "category": "idle",
+  "side": "c",
+  "frames": 128,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "cmu 141_20"
+ },
+ "idle_look": {
+  "category": "idle",
+  "side": "c",
+  "frames": 213,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "cmu 77_01",
+  "note": "looking around"
+ },
+ "react_upset": {
+  "category": "react",
+  "side": "c",
+  "frames": 157,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 79_74"
+ },
+ "react_sad": {
+  "category": "react",
+  "side": "c",
+  "frames": 172,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 79_71"
+ },
+ "react_shrug": {
+  "category": "react",
+  "side": "c",
+  "frames": 64,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 141_21"
+ },
+ "react_duck": {
+  "category": "react",
+  "side": "l",
+  "frames": 121,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 77_09"
+ },
+ "react_duck_r": {
+  "category": "react",
+  "side": "r",
+  "frames": 121,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 77_09 (mirrored)"
+ },
+ "react_cheer": {
+  "category": "celebrate",
+  "side": "c",
+  "frames": 34,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 79_69"
+ },
+ "celebrate_arms": {
+  "category": "celebrate",
+  "side": "c",
+  "frames": 43,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 79_69"
+ },
+ "catch_chest": {
+  "category": "save",
+  "side": "c",
+  "frames": 64,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 143_20",
+  "contact": 30
+ },
+ "hop_side_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 29,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 141_05"
+ },
+ "hop_side_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 29,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 141_05 (mirrored)"
+ },
+ "land_dive_l": {
+  "category": "land",
+  "side": "l",
+  "frames": 40,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 141_05 (take-off) + 140_03 (side-lying pose), composed",
+  "contact": 23,
+  "note": "sideways dive towards +X (keeper's left), lands on her side and slides"
+ },
+ "land_dive_r": {
+  "category": "land",
+  "side": "r",
+  "frames": 40,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 141_05 (take-off) + 140_03 (side-lying pose), composed (mirrored)",
+  "contact": 23,
+  "note": "sideways dive towards +X (keeper's left), lands on her side and slides"
+ },
+ "step_side_l": {
+  "category": "step",
+  "side": "l",
+  "frames": 76,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 83_19"
+ },
+ "step_side_r": {
+  "category": "step",
+  "side": "r",
+  "frames": 76,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "cmu 83_19 (mirrored)"
+ },
+ "step_shuffle_l": {
+  "category": "step",
+  "side": "l",
+  "frames": 110,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": true,
+  "source": "cmu 141_33"
+ },
+ "step_shuffle_r": {
+  "category": "step",
+  "side": "r",
+  "frames": 110,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": true,
+  "source": "cmu 141_33 (mirrored)"
+ },
+ "step_back": {
+  "category": "step",
+  "side": "c",
+  "frames": 198,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": true,
+  "source": "cmu 143_39"
+ },
+ "block_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 49,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 144_26",
+  "note": "arm block, martial arts clip"
+ },
+ "block_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 49,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "cmu 144_26 (mirrored)",
+  "note": "arm block, martial arts clip"
+ }
+}
