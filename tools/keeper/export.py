@@ -10,6 +10,7 @@ import bpy, bmesh, os
 REPO = os.environ.get('KEEPER_REPO') or r'\\wsl.localhost\Ubuntu-24.04\home\bjorn\repos\handbollsmatte'
 CHAR = os.environ.get('KEEPER_CHAR', 'anna')
 OUT = os.path.join(REPO, 'tools', 'keeper', 'out', f'{CHAR}.raw.glb')
+CHAR_INFO = __import__('json').load(open(os.path.join(REPO, 'tools', 'keeper', 'characters.json')))[CHAR]
 
 PARTS = {'body': 'body', 'high-poly': 'eyes', 'eyebrow': 'brows', 'eyelashes': 'lashes', 'teeth': 'teeth', 'tongue': 'tongue',
          'shoes': 'shoes', 'jersey': 'jersey', 'shorts': 'shorts', 'socks': 'socks'}
@@ -40,7 +41,12 @@ def simple_material(name, image, *, alpha=False, rough=0.6, color=(1, 1, 1, 1)):
     bsdf.inputs['Base Color'].default_value = color
     if image:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = image
-        nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        if tuple(color[:3]) != (1, 1, 1):  # texture x colour: the glTF exporter turns this into baseColorFactor
+            mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
+            mix.inputs['Factor'].default_value = 1.0; mix.inputs['B'].default_value = color
+            nt.links.new(t.outputs['Color'], mix.inputs['A']); nt.links.new(mix.outputs['Result'], bsdf.inputs['Base Color'])
+        else:
+            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
         if alpha:
             nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
             m.surface_render_method = 'DITHERED'
@@ -89,7 +95,8 @@ def main():
             s = TEX_SIZE.get(part, 512)
             if img.size[0] > s: img.scale(s, s)
             done_images.add(img.name)
-        mat = simple_material(f'm_{part}', img, alpha=part in ('hair', 'brows', 'lashes'),
+        tint = (*CHAR_INFO.get('hair_color', (1, 1, 1)), 1) if part in ('hair', 'brows') else (1, 1, 1, 1)  # multiplies the texture
+        mat = simple_material(f'm_{part}', img, alpha=part in ('hair', 'brows', 'lashes'), color=tint,
                               rough={'body': 0.55, 'eyes': 0.08, 'teeth': 0.25, 'tongue': 0.35, 'hair': 0.45}.get(part, 0.6))
         # one material per part: fold the body's extra slots (lips, nails, ...) into the skin
         for p in o.data.polygons: p.material_index = 0

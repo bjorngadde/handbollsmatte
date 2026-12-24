@@ -22,5 +22,34 @@
     "eyelashes": "eyelashes02",
     "eyes_material": "bluegreen",
     "shoes": "shoes05"
+  },
+  "maja": {
+    "name": "Maja",
+    "macro": {
+      "gender": 0.0,
+      "age": 0.45,
+      "muscle": 0.8,
+      "weight": 0.55,
+      "proportions": 0.85,
+      "height": 0.5,
+      "cupsize": 0.4,
+      "firmness": 0.7,
+      "race": {
+        "caucasian": 0.1,
+        "asian": 0.05,
+        "african": 0.85
+      }
+    },
+    "skin": "young_african_female",
+    "hair": "short02",
+    "eyebrows": "eyebrow008",
+    "eyelashes": "eyelashes02",
+    "eyes_material": "brown",
+    "shoes": "shoes06",
+    "hair_color": [
+      0.09,
+      0.06,
+      0.05
+    ]
   }
 }

@@ -4,3 +4,4 @@ dist/
 .DS_Store
 data/
 tools/keeper/out/
+tools/crowd/out/
