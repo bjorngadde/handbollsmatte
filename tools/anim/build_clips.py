@@ -19,6 +19,7 @@ HERE = os.path.join(REPO, 'tools', 'anim')
 SPEC_FILE = os.environ.get('SPEC', 'clips.spec.json')
 BVH_DIR = os.environ.get('BVH_DIR', r'\\wsl.localhost\Ubuntu-24.04\tmp\claude-1000\-home-bjorn-repos-handbollsmatte\a55f1860-f900-4a90-ad0e-0b8196ea8815\scratchpad\cmu\bvh')
 FPS = 30
+FBX_DIR = os.environ.get('FBX_DIR', r'\\wsl.localhost\Ubuntu-24.04\tmp\claude-1000\-home-bjorn-repos-handbollsmatte\a55f1860-f900-4a90-ad0e-0b8196ea8815\scratchpad\mixamo\all')
 
 # game_engine bone -> (CMU joint whose world rotation drives it, CMU joint whose offset gives the bone direction)
 MAP = {'pelvis': ('Hips', None), 'spine_01': ('LowerBack', 'Spine'), 'spine_02': ('Spine', 'Spine1'),
@@ -94,69 +95,119 @@ class Target:
         self.hipmid = (self.head['thigh_l'] + self.head['thigh_r']) / 2
 
 
-def solve(tg, spec, bvh):
-    """Return dict: n frames, quats[bone] = [Quaternion], loc = [Vector] (pelvis), pelvis world pos."""
-    # CMU axes -> Blender (+X left, -Y forward, +Z up), from the rest pose
-    rest = {n: bvh.pose(0)[1][i] for n, i in bvh.idx.items()}
-    # joint rest positions with zero rotations
-    Wz = [Matrix.Identity(3)] * len(bvh.names); Pz = []
-    for j in range(len(bvh.names)):
-        p = bvh.parent[j]; Pz.append(bvh.off[j] if p < 0 else Pz[p] + bvh.off[j])
-    pz = {n: Pz[i] for n, i in bvh.idx.items()}
-    lat = (pz['LeftUpLeg'] - pz['RightUpLeg']).normalized()
-    up = (pz['Head'] - pz['Hips']).normalized()
-    fwd = lat.cross(up).normalized()
-    up = fwd.cross(lat).normalized()
-    Bm = Matrix((lat, fwd, up)).transposed()  # columns
-    Mm = Matrix(((1, 0, 0), (0, -1, 0), (0, 0, 1))) @ Bm.inverted()
-    legsrc = (pz['LeftLeg'] - pz['LeftUpLeg']).length + (pz['LeftFoot'] - pz['LeftLeg']).length
-    scale = tg.leg / legsrc
+class BvhSrc:
+    """CMU BVH: all rest rotations are identity, rest geometry comes from the joint offsets."""
+    MAP = MAP
 
-    # source rest directions in Blender axes
-    def sdir(key):
-        if key is None: return None
+    def __init__(self, bvh):
+        self.bvh = bvh
+        Pz = []
+        for j in range(len(bvh.names)):
+            p = bvh.parent[j]; Pz.append(bvh.off[j] if p < 0 else Pz[p] + bvh.off[j])
+        pz = {n: Pz[i] for n, i in bvh.idx.items()}
+        lat = (pz['LeftUpLeg'] - pz['RightUpLeg']).normalized()
+        up = (pz['Head'] - pz['Hips']).normalized()
+        fwd = lat.cross(up).normalized(); up = fwd.cross(lat).normalized()
+        self.Mm = Matrix(((1, 0, 0), (0, -1, 0), (0, 0, 1))) @ Matrix((lat, fwd, up)).transposed().inverted()
+        self.legsrc = (pz['LeftLeg'] - pz['LeftUpLeg']).length + (pz['LeftFoot'] - pz['LeftLeg']).length
+        self.dt = bvh.dt
+
+    def sdir(self, key):
         if key == 'Head!up': return Vector((0, 0, 1))
-        o = bvh.offset(key)
-        if key == 'LeftHandIndex1' or key == 'RightHandIndex1': o = bvh.offset(key)
-        return (Mm @ o).normalized()
-    Q = {}
-    for b, (j, ch) in MAP.items():
-        if ch is None: Q[b] = Matrix.Identity(3); continue
-        q = tg.dir[b].rotation_difference(sdir(ch)).to_matrix()
-        tw = TWIST.get(b)
-        if tw: q = q @ Matrix.Rotation(math.radians(tw), 3, sdir(ch))
-        Q[b] = q
+        return (self.Mm @ self.bvh.offset(key)).normalized()
 
-    step = max(1, round(1 / (bvh.dt * FPS)))
-    f0, f1 = 0, bvh.nframes - 1
-    f0 = int(spec.get('t0', 0.1) / bvh.dt)  # frame 0 of every CMU file is a T-pose
-    if spec.get('t1') is not None: f1 = min(bvh.nframes - 1, int(spec['t1'] / bvh.dt))
-    frames = list(range(f0, f1 + 1, step))
-    # yaw so that the reference frame faces -Y
+    def frames(self, spec):
+        bvh = self.bvh
+        step = max(1, round(1 / (bvh.dt * FPS)))
+        f0 = int(spec.get('t0', 0.1) / bvh.dt)  # frame 0 of every CMU file is a T-pose
+        f1 = min(bvh.nframes - 1, int(spec['t1'] / bvh.dt)) if spec.get('t1') is not None else bvh.nframes - 1
+        return list(range(f0, f1 + 1, step))
+
+    def pose(self, f):
+        bvh = self.bvh; W, P = bvh.pose(f); Mi = self.Mm.inverted()
+        delta = {n: self.Mm @ W[i] @ Mi for n, i in bvh.idx.items()}
+        hl, hr = self.Mm @ P[bvh.idx['LeftUpLeg']], self.Mm @ P[bvh.idx['RightUpLeg']]
+        return delta, (hl + hr) / 2, hl - hr
+
+
+MIX_MAP = {'pelvis': ('Hips', None), 'spine_01': ('Spine', 'Spine1'), 'spine_02': ('Spine1', 'Spine2'),
+           'spine_03': ('Spine2', 'Neck'), 'neck_01': ('Neck', 'Head'), 'head': ('Head', 'HeadTop_End')}
+for s_, S_ in (('l', 'Left'), ('r', 'Right')):
+    MIX_MAP.update({f'clavicle_{s_}': (f'{S_}Shoulder', f'{S_}Arm'), f'upperarm_{s_}': (f'{S_}Arm', f'{S_}ForeArm'),
+                    f'lowerarm_{s_}': (f'{S_}ForeArm', f'{S_}Hand'), f'hand_{s_}': (f'{S_}Hand', f'{S_}HandMiddle1'),
+                    f'thigh_{s_}': (f'{S_}UpLeg', f'{S_}Leg'), f'calf_{s_}': (f'{S_}Leg', f'{S_}Foot'),
+                    f'foot_{s_}': (f'{S_}Foot', f'{S_}ToeBase'), f'ball_{s_}': (f'{S_}ToeBase', f'{S_}Toe_End')})
+
+
+class MixSrc:
+    """Mixamo FBX imported into Blender (armature rotated/scaled by the importer): rest rotations are real, the
+    pose is read back from the evaluated armature, so the world-space delta is pose * rest^-1."""
+    MAP = MIX_MAP
+
+    def __init__(self, arm, action):
+        self.arm = arm; self.action = action
+        self.bn = {b.name.split(':')[-1]: b for b in arm.data.bones}
+        self.pb = {b.name.split(':')[-1]: arm.pose.bones[b.name] for b in arm.data.bones}
+        mw = arm.matrix_world
+        self.rpos = {n: mw @ b.head_local for n, b in self.bn.items()}
+        self.rrot = {n: (mw @ b.matrix_local).to_3x3().normalized() for n, b in self.bn.items()}
+        lat = (self.rpos['LeftUpLeg'] - self.rpos['RightUpLeg']).normalized()
+        up = (self.rpos['Head'] - self.rpos['Hips']).normalized()
+        fwd = lat.cross(up).normalized(); up = fwd.cross(lat).normalized()
+        self.Mm = Matrix(((1, 0, 0), (0, -1, 0), (0, 0, 1))) @ Matrix((lat, fwd, up)).transposed().inverted()
+        self.legsrc = (self.rpos['LeftLeg'] - self.rpos['LeftUpLeg']).length + (self.rpos['LeftFoot'] - self.rpos['LeftLeg']).length
+        self.dt = 1.0 / bpy.context.scene.render.fps
+
+    def sdir(self, key):
+        j = next(k for k, v in self.MAP.items() if v[1] == key)  # child key -> its parent joint
+        return (self.Mm @ (self.rpos[key] - self.rpos[self.MAP[j][0]])).normalized()
+
+    def frames(self, spec):
+        a, b = self.action.frame_range
+        f0 = int(a + spec.get('t0', 0.0) * FPS); f1 = int(round(a + spec['t1'] * FPS)) if spec.get('t1') is not None else int(b)
+        return list(range(f0, min(f1, int(b)) + 1))
+
+    def pose(self, f):
+        bpy.context.scene.frame_set(f)
+        mw = self.arm.matrix_world; Mi = self.Mm.inverted()
+        delta = {}
+        for n, pb in self.pb.items():
+            cur = (mw @ pb.matrix).to_3x3().normalized()
+            delta[n] = self.Mm @ (cur @ self.rrot[n].inverted()) @ Mi
+        hl = self.Mm @ (mw @ self.pb['LeftUpLeg'].head); hr = self.Mm @ (mw @ self.pb['RightUpLeg'].head)
+        return delta, (hl + hr) / 2, hl - hr
+
+
+def solve(tg, spec, src):
+    """Return dict: n frames, quats[bone] = [Quaternion], loc = [Vector] (pelvis), pelvis world pos."""
+    MAPS = src.MAP
+    scale = tg.leg / src.legsrc
+    Q = {}
+    for b, (j, ch) in MAPS.items():
+        if ch is None: Q[b] = Matrix.Identity(3); continue
+        q = tg.dir[b].rotation_difference(src.sdir(ch)).to_matrix()
+        tw = TWIST.get(b)
+        if tw: q = q @ Matrix.Rotation(math.radians(tw), 3, src.sdir(ch))
+        Q[b] = q
+    frames = src.frames(spec)
     def facing(f):
-        W, P = bvh.pose(f)
-        l = Mm @ (P[bvh.idx['LeftUpLeg']] - P[bvh.idx['RightUpLeg']])
-        l.z = 0
-        fw = Vector((l.y, -l.x, 0))
-        return math.atan2(fw.y, fw.x)
+        _, _, l = src.pose(f); l = l.copy(); l.z = 0
+        return math.atan2(-l.x, l.y)
     ref = frames[-1] if spec.get('yaw_ref') == 'last' else frames[0]
     yaw = Matrix.Rotation(-math.pi / 2 - facing(ref), 3, 'Z')
-    out = {'n': len(frames), 'quats': {b: [] for b in MAP}, 'loc': [], 'pelvis': [], 'src_frames': frames}
+    out = {'n': len(frames), 'quats': {b: [] for b in MAPS}, 'loc': [], 'pelvis': [], 'src_frames': frames}
     pel = 'pelvis'
     Rp = tg.R[pel]; hp = tg.head[pel]
     ct = tg.hipmid - hp
-    root_name = tg.parent[pel]
     for f in frames:
-        W, P = bvh.pose(f)
+        W, hipmid, _ = src.pose(f)
         Pose3 = {}
         for b in tg.order:
-            if b not in MAP: continue
-            j = bvh.idx[MAP[b][0]]
-            delta = yaw @ Mm @ W[j] @ Mm.inverted()
-            D = delta @ Q[b]
-            Pose3[b] = D @ tg.R[b]
+            if b not in MAPS: continue
+            delta = yaw @ W[MAPS[b][0]]
+            Pose3[b] = delta @ Q[b] @ tg.R[b]
             if b == pel: dpel = delta
-        for b in MAP:
+        for b in MAPS:
             par = tg.parent[b]
             Pp = Pose3.get(par, tg.R[par])
             Rrel = tg.R[par].inverted() @ tg.R[b]
@@ -165,10 +216,7 @@ def solve(tg, spec, bvh):
             lst = out['quats'][b]
             if lst and lst[-1].dot(q) < 0: q.negate()
             lst.append(q)
-        hipmid = yaw @ (Mm @ ((P[bvh.idx['LeftUpLeg']] + P[bvh.idx['RightUpLeg']]) / 2)) * scale
-        H = hipmid - dpel @ ct
-        out['pelvis'].append(H)
-    # horizontal origin: pelvis XY at the first frame is (0,0)
+        out['pelvis'].append(yaw @ hipmid * scale - dpel @ ct)
     o = out['pelvis'][0].copy(); o.z = 0
     out['pelvis'] = [h - o for h in out['pelvis']]
     out['loc'] = [Rp.inverted() @ (h - hp) for h in out['pelvis']]
@@ -265,6 +313,30 @@ def mirror(data):
 def mirror_loc(rig, data):
     Rp = rig.data.bones['pelvis'].matrix_local.to_3x3(); hp = rig.data.bones['pelvis'].head_local
     data['loc'] = [Rp.inverted() @ (h - hp) for h in data['pelvis']]
+
+
+# ---------------------------------------------------------------- contact and reach
+def hand_world(rig, data, i):
+    set_pose(rig, data, i); bpy.context.view_layer.update()
+    return {h: rig.matrix_world @ rig.pose.bones[h].head for h in ('hand_l', 'hand_r')}, rig.matrix_world @ rig.pose.bones['spine_03'].head
+
+
+def best_extension(rig, data):
+    """Frame where the hands are furthest from the chest (within the first 55% of the clip)."""
+    best, fb = -1, 0
+    for i in range(data['n'] * 55 // 100):
+        hs, ch = hand_world(rig, data, i)
+        d = max((p - ch).length for p in hs.values())
+        if d > best: best, fb = d, i
+    return fb
+
+
+def reach_at(rig, data, i):
+    """Hand position (glTF axes: x left, y up, z forward; metres, relative to the clip's start position) of the hand
+    that is furthest from the chest at the contact frame."""
+    hs, ch = hand_world(rig, data, i)
+    p = max(hs.values(), key=lambda q: (q - ch).length)
+    return [round(p.x, 3), round(p.z, 3), round(-p.y, 3)]
 
 
 # ---------------------------------------------------------------- composed side dive
@@ -420,6 +492,17 @@ def main():
     for c in spec['clips']:
         if only and c['name'] not in only: continue
         bvh = Bvh(os.path.join(BVH_DIR, c['src'] + '.bvh')) if c.get('src') else None
+        imported = None
+        if c.get('fbx'):  # Mixamo: import the FBX next to Anna, read the pose back, delete it again
+            bpy.ops.object.mode_set(mode='OBJECT')
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.fbx(filepath=os.path.join(FBX_DIR, c['fbx'] + '.fbx'))
+            imported = [o for o in bpy.data.objects if o not in before]
+            marm = next(o for o in imported if o.type == 'ARMATURE')
+            for o in imported:
+                if o.type == 'MESH': bpy.data.objects.remove(o, do_unlink=True)
+            msrc = MixSrc(marm, marm.animation_data.action)
+            bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='POSE')
         if c.get('compose') == 'dive':
             hops = [RAW[k] for k in c['hops'] if k in RAW]; sides = [RAW[k] for k in c['sides'] if k in RAW]
             hop = max(hops, key=lambda d: d['pelvis'][-1].x - d['pelvis'][0].x)
@@ -429,7 +512,14 @@ def main():
             Rp = tg.R['pelvis']; data['loc'] = [Rp.inverted() @ (h - tg.head['pelvis']) for h in data['pelvis']]
             root = True
         else:
-            data = solve(tg, c, bvh)
+            data = solve(tg, c, msrc if imported else BvhSrc(bvh))
+            if c.get('autoside') and data['pelvis'][-1].x < data['pelvis'][0].x:  # authored towards -X: name it for what it does
+                c = dict(c, name=c['mirror'], mirror=c['name'])
+            if c.get('autoside'): c = dict(c, side='l' if c['name'].endswith('_l') else 'r')
+            if imported:
+                bpy.ops.object.mode_set(mode='OBJECT')
+                act0 = marm.animation_data.action; bpy.data.objects.remove(marm, do_unlink=True); bpy.data.actions.remove(act0)
+                bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='POSE')
         if c.get('compose') != 'dive':
             trav = (data['pelvis'][-1] - data['pelvis'][0]); trav.z = 0
             root = c['root'] if 'root' in c else trav.length > 0.4
@@ -444,9 +534,13 @@ def main():
         if c.get('contact_t') is not None: data['contact'] = max(0, round((c['contact_t'] - c.get('t0', 0.1)) * FPS))
         elif c.get('contact') == 'low':
             data['contact'] = next((i for i, h in enumerate(data['pelvis']) if h.z < 0.45), None)
+        if c.get('contact') == 'extend' or c.get('contact_f') is not None:
+            data['contact'] = c['contact_f'] if c.get('contact_f') is not None else best_extension(rig, data)
+        if c['cat'] == 'save' and data.get('contact') is not None: data['reach'] = reach_at(rig, data, data['contact'])
         def entry(d, side):
             e = {'category': c['cat'], 'side': side, 'frames': d['n'], 'fps': FPS, 'loop': bool(c.get('loop')),
-                 'rootMotion': d['root'], 'source': 'cmu ' + c['src'] if c.get('src') else c['source']}
+                 'rootMotion': d['root'], 'source': ('cmu ' + c['src']) if c.get('src') else ('mixamo ' + c['fbx'] if c.get('fbx') else c['source'])}
+            if d.get('reach') is not None: e['reach'] = d['reach']
             if d.get('contact') is not None: e['contact'] = int(d['contact'])
             if c.get('note'): e['note'] = c['note']
             return e
@@ -455,6 +549,7 @@ def main():
         variants = [(c['name'], data)]
         if c.get('mirror'):
             m = mirror(data); mirror_loc(rig, m); m['root'] = data['root']; m['contact'] = data.get('contact')
+            if data.get('reach'): m['reach'] = [-data['reach'][0], data['reach'][1], data['reach'][2]]
             variants.append((c['mirror'], m))
             manifest[c['mirror']] = entry(m, {'l': 'r', 'r': 'l'}.get(c.get('side', 'c'), 'c'))
             manifest[c['mirror']]['source'] += ' (mirrored)'

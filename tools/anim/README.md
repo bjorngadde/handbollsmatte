@@ -27,3 +27,13 @@ A-pose bone to the CMU T-pose bone direction; the pelvis follows the hip joints;
 using Anna's skinned mesh. Mirrored `_l`/`_r` pairs are made by mirroring the baked quaternions. Loops are cut where the
 pose matches the first frame and eased closed. `land_dive_*` is composed (take-off from a sideways hop, then a blend
 into a captured side-lying pose), because CMU has no sideways goalkeeper dive. `preview` strips: set `PREVIEW=<dir>`.
+
+## Mixamo clips
+
+Goalkeeper, soccer and Victory animations from **Mixamo** (Adobe), downloaded by the owner as FBX. Mixamo's terms allow
+the animations to be used inside games; the raw FBX files (and the "Soccer Game Pack" zip) must not be redistributed,
+so only the converted clips are committed. `clips.spec.json` entries with `fbx` use these (`source` is
+`mixamo <file>`); the FBX files are copied to a scratch folder (`FBX_DIR` in `build_clips.py`), imported into Blender
+next to Anna, retargeted with the same world-space method as the CMU clips (`MixSrc`), and deleted again.
+`reach` in the manifest is the hand position at `contact` (glTF axes: x left, y up, z forward, metres, relative to the
+clip's start position); `contact` of saves is the frame where the hands are furthest from the chest.

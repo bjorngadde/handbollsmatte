@@ -199,6 +199,11 @@
   "loop": false,
   "rootMotion": false,
   "source": "cmu 143_20",
+  "reach": [
+   0.386,
+   1.009,
+   0.192
+  ],
   "contact": 30
  },
  "hop_side_l": {
@@ -240,24 +245,6 @@
   "source": "cmu 141_05 (take-off) + 140_03 (side-lying pose), composed (mirrored)",
   "contact": 23,
   "note": "sideways dive towards +X (keeper's left), lands on her side and slides"
- },
- "step_side_l": {
-  "category": "step",
-  "side": "l",
-  "frames": 76,
-  "fps": 30,
-  "loop": false,
-  "rootMotion": true,
-  "source": "cmu 83_19"
- },
- "step_side_r": {
-  "category": "step",
-  "side": "r",
-  "frames": 76,
-  "fps": 30,
-  "loop": false,
-  "rootMotion": true,
-  "source": "cmu 83_19 (mirrored)"
  },
  "step_shuffle_l": {
   "category": "step",
@@ -305,5 +292,372 @@
   "rootMotion": false,
   "source": "cmu 144_26 (mirrored)",
   "note": "arm block, martial arts clip"
+ },
+ "save_dive_high_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 97,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_diving_save_2",
+  "reach": [
+   -2.511,
+   1.157,
+   1.215
+  ],
+  "contact": 29
+ },
+ "save_dive_high_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 97,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_diving_save_2 (mirrored)",
+  "reach": [
+   2.511,
+   1.157,
+   1.215
+  ],
+  "contact": 29
+ },
+ "save_dive_low_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 103,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_diving_save",
+  "reach": [
+   1.874,
+   1.164,
+   1.66
+  ],
+  "contact": 29
+ },
+ "save_dive_low_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 103,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_diving_save (mirrored)",
+  "reach": [
+   -1.874,
+   1.164,
+   1.66
+  ],
+  "contact": 29
+ },
+ "save_catch_chest": {
+  "category": "save",
+  "side": "c",
+  "frames": 64,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_catch",
+  "reach": [
+   0.066,
+   0.866,
+   0.288
+  ],
+  "contact": 12
+ },
+ "save_catch_quick": {
+  "category": "save",
+  "side": "c",
+  "frames": 30,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_catch_2",
+  "reach": [
+   -0.035,
+   1.342,
+   0.481
+  ],
+  "contact": 11
+ },
+ "save_catch_high": {
+  "category": "save",
+  "side": "c",
+  "frames": 82,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_catch_3",
+  "reach": [
+   -0.325,
+   2.099,
+   0.969
+  ],
+  "contact": 41
+ },
+ "save_catch_jump": {
+  "category": "save",
+  "side": "c",
+  "frames": 83,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_catch_4",
+  "reach": [
+   -0.612,
+   2.189,
+   0.474
+  ],
+  "contact": 23
+ },
+ "save_block_body": {
+  "category": "save",
+  "side": "c",
+  "frames": 80,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_body_block",
+  "reach": [
+   1.863,
+   0.318,
+   0.767
+  ],
+  "contact": 31
+ },
+ "save_dive_slide_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 75,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_body_block_2",
+  "reach": [
+   -1.763,
+   0.093,
+   1.031
+  ],
+  "contact": 39
+ },
+ "save_dive_slide_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 75,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_body_block_2 (mirrored)",
+  "reach": [
+   1.763,
+   0.093,
+   1.031
+  ],
+  "contact": 39
+ },
+ "save_dive_block_l": {
+  "category": "save",
+  "side": "l",
+  "frames": 104,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_body_block_3",
+  "reach": [
+   2.358,
+   0.394,
+   -0.343
+  ],
+  "contact": 51
+ },
+ "save_dive_block_r": {
+  "category": "save",
+  "side": "r",
+  "frames": 104,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_body_block_3 (mirrored)",
+  "reach": [
+   -2.358,
+   0.394,
+   -0.343
+  ],
+  "contact": 51
+ },
+ "save_scoop_low": {
+  "category": "save",
+  "side": "c",
+  "frames": 76,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_scoop",
+  "reach": [
+   -0.323,
+   0.42,
+   0.585
+  ],
+  "contact": 25
+ },
+ "step_side_l": {
+  "category": "step",
+  "side": "l",
+  "frames": 17,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_sidestep"
+ },
+ "step_side_r": {
+  "category": "step",
+  "side": "r",
+  "frames": 17,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_sidestep (mirrored)"
+ },
+ "step_side_b_r": {
+  "category": "step",
+  "side": "r",
+  "frames": 16,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_sidestep_2"
+ },
+ "step_side_b_l": {
+  "category": "step",
+  "side": "l",
+  "frames": 16,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_goalkeeper_sidestep_2 (mirrored)"
+ },
+ "idle_keeper": {
+  "category": "idle",
+  "side": "c",
+  "frames": 139,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_idle"
+ },
+ "idle_keeper_b": {
+  "category": "idle",
+  "side": "c",
+  "frames": 93,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_idle_2"
+ },
+ "react_miss": {
+  "category": "react",
+  "side": "c",
+  "frames": 87,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_miss"
+ },
+ "react_directing": {
+  "category": "react",
+  "side": "c",
+  "frames": 151,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_directing"
+ },
+ "celebrate_victory": {
+  "category": "celebrate",
+  "side": "c",
+  "frames": 136,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo top_victory"
+ },
+ "fall_trip": {
+  "category": "fall",
+  "side": "c",
+  "frames": 46,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_soccer_trip",
+  "contact": 18
+ },
+ "fall_tackle_a": {
+  "category": "fall",
+  "side": "c",
+  "frames": 83,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_soccer_tackle",
+  "contact": 32
+ },
+ "fall_tackle_b": {
+  "category": "fall",
+  "side": "c",
+  "frames": 54,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_soccer_tackle_2",
+  "contact": 14
+ },
+ "fall_tackle_c": {
+  "category": "fall",
+  "side": "c",
+  "frames": 70,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_soccer_tackle_3",
+  "contact": 26
+ },
+ "lie_fallen": {
+  "category": "idle",
+  "side": "c",
+  "frames": 38,
+  "fps": 30,
+  "loop": true,
+  "rootMotion": false,
+  "source": "mixamo pack_fallen_idle"
+ },
+ "getup_stand": {
+  "category": "getup",
+  "side": "c",
+  "frames": 51,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": true,
+  "source": "mixamo pack_standing_up"
+ },
+ "throw_overhand": {
+  "category": "throw",
+  "side": "c",
+  "frames": 86,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_goalkeeper_overhand_throw"
+ },
+ "throw_in": {
+  "category": "throw",
+  "side": "c",
+  "frames": 84,
+  "fps": 30,
+  "loop": false,
+  "rootMotion": false,
+  "source": "mixamo pack_throw_in"
  }
 }

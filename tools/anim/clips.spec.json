@@ -183,15 +183,6 @@
    "note": "sideways dive towards +X (keeper's left), lands on her side and slides"
   },
   {
-   "name": "step_side_l",
-   "mirror": "step_side_r",
-   "side": "l",
-   "src": "83_19",
-   "t0": 0.1,
-   "t1": 2.6,
-   "cat": "step"
-  },
-  {
    "name": "step_shuffle_l",
    "mirror": "step_shuffle_r",
    "side": "l",
@@ -219,6 +210,184 @@
    "cat": "save",
    "root": false,
    "note": "arm block, martial arts clip"
+  },
+  {
+   "name": "save_dive_high_l",
+   "fbx": "pack_goalkeeper_diving_save_2",
+   "cat": "save",
+   "mirror": "save_dive_high_r",
+   "autoside": true,
+   "contact": "extend",
+   "root": true
+  },
+  {
+   "name": "save_dive_low_l",
+   "fbx": "pack_goalkeeper_diving_save",
+   "cat": "save",
+   "mirror": "save_dive_low_r",
+   "autoside": true,
+   "contact": "extend",
+   "root": true
+  },
+  {
+   "name": "save_catch_chest",
+   "fbx": "pack_goalkeeper_catch",
+   "cat": "save",
+   "contact": "extend",
+   "root": false
+  },
+  {
+   "name": "save_catch_quick",
+   "fbx": "pack_goalkeeper_catch_2",
+   "cat": "save",
+   "contact": "extend",
+   "root": false
+  },
+  {
+   "name": "save_catch_high",
+   "fbx": "pack_goalkeeper_catch_3",
+   "cat": "save",
+   "contact": "extend",
+   "root": false
+  },
+  {
+   "name": "save_catch_jump",
+   "fbx": "pack_goalkeeper_catch_4",
+   "cat": "save",
+   "contact": "extend",
+   "root": false
+  },
+  {
+   "name": "save_block_body",
+   "fbx": "pack_goalkeeper_body_block",
+   "cat": "save",
+   "contact": "extend",
+   "root": true
+  },
+  {
+   "name": "save_dive_slide_l",
+   "fbx": "pack_goalkeeper_body_block_2",
+   "cat": "save",
+   "contact": "extend",
+   "root": true,
+   "mirror": "save_dive_slide_r",
+   "autoside": true
+  },
+  {
+   "name": "save_dive_block_l",
+   "fbx": "pack_goalkeeper_body_block_3",
+   "cat": "save",
+   "contact": "extend",
+   "root": true,
+   "mirror": "save_dive_block_r",
+   "autoside": true
+  },
+  {
+   "name": "save_scoop_low",
+   "fbx": "pack_goalkeeper_scoop",
+   "cat": "save",
+   "contact": "extend",
+   "root": false
+  },
+  {
+   "name": "step_side_l",
+   "fbx": "pack_goalkeeper_sidestep",
+   "cat": "step",
+   "mirror": "step_side_r",
+   "autoside": true
+  },
+  {
+   "name": "step_side_b_l",
+   "fbx": "pack_goalkeeper_sidestep_2",
+   "cat": "step",
+   "mirror": "step_side_b_r",
+   "autoside": true
+  },
+  {
+   "name": "idle_keeper",
+   "fbx": "pack_goalkeeper_idle",
+   "cat": "idle",
+   "loop": true,
+   "root": false
+  },
+  {
+   "name": "idle_keeper_b",
+   "fbx": "pack_goalkeeper_idle_2",
+   "cat": "idle",
+   "loop": true,
+   "root": false
+  },
+  {
+   "name": "react_miss",
+   "fbx": "pack_goalkeeper_miss",
+   "cat": "react",
+   "root": false
+  },
+  {
+   "name": "react_directing",
+   "fbx": "pack_goalkeeper_directing",
+   "cat": "react",
+   "root": false,
+   "t1": 5.0
+  },
+  {
+   "name": "celebrate_victory",
+   "fbx": "top_victory",
+   "cat": "celebrate",
+   "root": false
+  },
+  {
+   "name": "fall_trip",
+   "fbx": "pack_soccer_trip",
+   "cat": "fall",
+   "contact": "low"
+  },
+  {
+   "name": "fall_tackle_a",
+   "fbx": "pack_soccer_tackle",
+   "cat": "fall",
+   "contact": "low",
+   "root": true
+  },
+  {
+   "name": "fall_tackle_b",
+   "fbx": "pack_soccer_tackle_2",
+   "cat": "fall",
+   "contact": "low",
+   "root": true
+  },
+  {
+   "name": "fall_tackle_c",
+   "fbx": "pack_soccer_tackle_3",
+   "cat": "fall",
+   "contact": "low",
+   "root": true
+  },
+  {
+   "name": "lie_fallen",
+   "fbx": "pack_fallen_idle",
+   "cat": "idle",
+   "loop": true,
+   "root": false,
+   "yaw_ref": "first"
+  },
+  {
+   "name": "getup_stand",
+   "fbx": "pack_standing_up",
+   "cat": "getup",
+   "yaw_ref": "last"
+  },
+  {
+   "name": "throw_overhand",
+   "fbx": "pack_goalkeeper_overhand_throw",
+   "cat": "throw",
+   "root": false
+  },
+  {
+   "name": "throw_in",
+   "fbx": "pack_throw_in",
+   "cat": "throw",
+   "root": false
   }
  ]
 }
