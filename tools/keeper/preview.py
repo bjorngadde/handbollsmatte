@@ -30,18 +30,21 @@ light('pv_key', 'AREA', (2.5, -3.5, 3.2), 900, (1, 0.95, 0.88), 2.5)
 light('pv_fill', 'AREA', (-3.5, -2.5, 1.8), 250, (0.8, 0.88, 1), 3)
 light('pv_rim', 'AREA', (-1.5, 3.5, 3), 700, (0.75, 0.85, 1), 2)
 
-# preview kit colours (the game recolours from the kitmask vertex colours): green body/sleeves, white trim
-for n, col in (('kit_jersey', None), ('kit_shorts', (0.02, 0.03, 0.05, 1)), ('kit_socks', (0.03, 0.45, 0.18, 1))):
+# preview kit colours, roughly as the game does it (kit.ts): team colour x baked fold shading, trim within 16 mm of the jersey's hems
+TRIM = 0.016 / 0.06  # kitmask G is the distance to the hem, 1 = 60 mm (MASK_RANGE in garments.py)
+for n, col in (('kit_jersey', (0.03, 0.45, 0.18, 1)), ('kit_shorts', (0.02, 0.03, 0.05, 1)), ('kit_socks', (0.03, 0.45, 0.18, 1))):
     m = bpy.data.materials.get(n)
-    if not m: continue
-    nt = m.node_tree; bsdf = nt.nodes['Principled BSDF']
-    if col: bsdf.inputs['Base Color'].default_value = col; continue
-    if 'pv_mask' not in nt.nodes:
-        a = nt.nodes.new('ShaderNodeVertexColor'); a.name = 'pv_mask'; a.layer_name = 'kitmask'
-        sep = nt.nodes.new('ShaderNodeSeparateColor'); mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'
-        nt.links.new(a.outputs['Color'], sep.inputs[0]); nt.links.new(sep.outputs[2], mix.inputs['Factor'])
-        mix.inputs['A'].default_value = (0.03, 0.45, 0.18, 1); mix.inputs['B'].default_value = (0.9, 0.9, 0.9, 1)
-        nt.links.new(mix.outputs['Result'], bsdf.inputs['Base Color'])
+    if not m or 'pv_tint' in m.node_tree.nodes: continue
+    nt = m.node_tree; base = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Base Color']
+    mul = nt.nodes.new('ShaderNodeVectorMath'); mul.name = 'pv_tint'; mul.operation = 'MULTIPLY'; mul.inputs[0].default_value = (1, 1, 1); mul.inputs[1].default_value = col[:3]
+    if base.is_linked: nt.links.new(base.links[0].from_socket, mul.inputs[0])
+    nt.links.new(mul.outputs[0], base)
+    if n == 'kit_jersey':
+        a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'kitmask'; sep = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(a.outputs['Color'], sep.inputs[0])
+        lt = nt.nodes.new('ShaderNodeMath'); lt.operation = 'LESS_THAN'; lt.inputs[1].default_value = TRIM; nt.links.new(sep.outputs[1], lt.inputs[0])
+        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'VECTOR'; nt.links.new(lt.outputs[0], next(s for s in mix.inputs if s.enabled and s.type == 'VALUE'))
+        v = [s for s in mix.inputs if s.type == 'VECTOR' and s.enabled]; v[0].default_value = col[:3]; v[1].default_value = (0.9, 0.9, 0.9)
+        nt.links.new(next(s for s in mix.outputs if s.enabled), mul.inputs[1])
 
 cam = bpy.data.objects.get('pv_cam')
 if not cam:

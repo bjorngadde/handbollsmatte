@@ -25,12 +25,15 @@ export interface SpringTuning {
   /** collision radius added to the points (m, character scale) */
   radius: number;
 }
-export const TUNING: Record<'hair' | 'hem' | 'shorts', SpringTuning> = {
+export const TUNING: Record<'hair' | 'hem' | 'shorts' | 'sleeve', SpringTuning> = {
   hair: { stiffness: 15, drag: 3.2, gravity: 5, maxAngle: 1.25, soft: 0.45, tail: 0.1, radius: 0.015 },
   hem: { stiffness: 20, drag: 5, gravity: 3, maxAngle: 0.9, soft: 0, tail: 0.1, radius: 0.02 },
-  shorts: { stiffness: 30, drag: 8, gravity: 1.5, maxAngle: 0.45, soft: 0, tail: 0.08, radius: 0.015 },
+  // no wider than the gap between cloth and thigh
+  shorts: { stiffness: 30, drag: 8, gravity: 1.5, maxAngle: 0.2, soft: 0, tail: 0.08, radius: 0.015 },
+  // gravity does most of the work here: the opening sags towards the floor whichever way the arm points
+  sleeve: { stiffness: 19, drag: 7, gravity: 8, maxAngle: 0.35, soft: 0, tail: 0.08, radius: 0.01 },
 };
-const kindOf = (name: string): keyof typeof TUNING => (name.includes('hair') ? 'hair' : name.includes('shorts') ? 'shorts' : 'hem');
+const kindOf = (name: string): keyof typeof TUNING => (name.includes('hair') ? 'hair' : name.includes('shorts') ? 'shorts' : name.includes('sleeve') ? 'sleeve' : 'hem');
 
 /** A collider in a bone's rest frame (character axes: x right, y up, z forward; metres at character scale 1). */
 export interface SpringCollider { bone: string; a: [number, number, number]; b?: [number, number, number]; r: number; }
@@ -249,7 +252,8 @@ export function addTestChains(root: THREE.Object3D, scale: number): () => void {
     for (let i = 1; i <= 4; i++) { const b = bone(`spring_hair_0${i}`, parent, pos); mark(b, 0.07 * scale, 0xff4fa0); parent = b; pos = pos.clone().add(new THREE.Vector3(0, -0.07 * scale, -0.01 * scale)); }
   }
   const hem: [string, string, number, number][] = [['f', 'spine_01', 0, 0.17], ['b', 'spine_01', 0, -0.15], ['l', 'spine_01', 0.16, 0], ['r', 'spine_01', -0.16, 0]];
-  for (const [s, par, x, z] of hem) {
+  let ownHem = false; root.traverse((o) => { ownHem ||= o.name.startsWith('spring_hem_'); });
+  if (!ownHem) for (const [s, par, x, z] of hem) {
     const pb = find(par); if (!pb || root.getObjectByName(`spring_hem_${s}`)) continue;
     pb.getWorldPosition(p); p.add(new THREE.Vector3(x * scale, 0.02 * scale, z * scale)); const b = bone(`spring_hem_${s}`, pb, p); mark(b, 0.1 * scale, 0x4fd0ff);
   }

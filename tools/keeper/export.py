@@ -88,7 +88,7 @@ def main():
         if not part: print('skipping', o.name); continue
         o.name = part; o.data.name = part
         if part in ('jersey', 'shorts', 'socks'):
-            continue  # kit_* materials stay white; the game colours them
+            continue  # kit_* materials only carry the baked folds (normal map + shading); the game colours them
         src = o.data.materials[0]
         img = find_image(src, 'diffuse') if part != 'eyes' else find_image(src)
         if img and img.name not in done_images:

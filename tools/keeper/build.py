@@ -21,6 +21,15 @@ from bl_ext.blender_org.mpfb.entities.clothes.mhclo import Mhclo
 
 USER = LocationService.get_user_data()
 UNITS = os.path.join(LocationService.get_mpfb_data(), 'targets', 'expression', 'units', 'caucasian')
+
+def load_garments():
+    # this file is sent to Blender as text, so its neighbour is loaded by path (and afresh on every build)
+    import types
+    m = types.ModuleType('garments'); path = os.path.join(HERE, 'garments.py')
+    exec(compile(open(path, encoding='utf-8').read(), path, 'exec'), m.__dict__)
+    return m
+
+
 def asset(kind, name, ext='mhclo'):
     return os.path.join(USER, kind, name, f'{name}.{ext}')
 
@@ -113,15 +122,6 @@ def add_expressions(h):
         k.data[i].co = v.co + Vector((0, -0.045 * f, -0.012 * f))
 
 
-def weights(obj):
-    """Per-vertex dict of bone-group weights."""
-    names = {g.index: g.name for g in obj.vertex_groups}
-    out = []
-    for v in obj.data.vertices:
-        out.append({names[g.group]: g.weight for g in v.groups if g.weight > 0.01})
-    return out
-
-
 def bone_t(rig, bone, co):
     """Parameter of point co along a bone (0 at head, 1 at tail)."""
     b = rig.data.bones[bone]
@@ -130,118 +130,16 @@ def bone_t(rig, bone, co):
     return (co - a).dot(ab) / ab.length_squared
 
 
-def drape(bm, skin, iterations, gap, nipple_groups=()):
-    """Make cloth hang instead of hugging the body: Laplacian-smooth the surface so hollows fill in and small
-    bumps (bust, nipples, navel) soften, while never letting it sink closer than `gap` to the skin under it."""
-    verts = bm.verts[:]
-    nbrs = [[e.other_vert(v).index for e in v.link_edges] for v in verts]
-    # collide against a smoothed body (Taubin smoothing keeps the volume), not the exact skin: small features
-    # like nipples then never show through. The skin under the cloth is removed, so nothing can poke out.
-    base = [skin[v.index][0].copy() for v in verts]
-    for k in range(iterations):
-        lam = 0.5 if k % 2 == 0 else -0.53
-        base = [b + (sum((base[j] for j in nbrs[i]), Vector()) / len(nbrs[i]) - b) * lam if nbrs[i] else b for i, b in enumerate(base)]
-    # nipples are mid-sized features that survive Taubin smoothing: flatten that area of the collision surface
-    dl = bm.verts.layers.deform.active
-    if dl is not None and nipple_groups:
-        area = {i for i, v in enumerate(verts) if any(v[dl].get(g, 0) > 0.01 for g in nipple_groups)}
-        for _ in range(3): area |= {j for i in area for j in nbrs[i]}
-        for k in range(240):  # Taubin again, but only there: removes the nipple, keeps the dome of the bust
-            lam = 0.6 if k % 2 == 0 else -0.62
-            base = [b + (sum((base[j] for j in nbrs[i]), Vector()) / len(nbrs[i]) - b) * lam if i in area and nbrs[i] else b for i, b in enumerate(base)]
-    skin = {v.index: (base[i], skin[v.index][1]) for i, v in enumerate(verts)}
-    co = [v.co.copy() for v in verts]
-    for k in range(iterations):
-        lam = 0.5 if k % 2 == 0 else -0.53  # Taubin: smooth without shrinking onto the body
-        new = []
-        for i, v in enumerate(verts):
-            if not nbrs[i]: new.append(co[i]); continue
-            avg = sum((co[j] for j in nbrs[i]), Vector()) / len(nbrs[i])
-            if v.is_boundary:  # hems: smooth along the edge only, keep their height
-                avg = sum((co[j] for j in nbrs[i] if verts[j].is_boundary), Vector()) / max(1, sum(1 for j in nbrs[i] if verts[j].is_boundary))
-            p = co[i] + (avg - co[i]) * (lam if not v.is_boundary else lam * 0.4)
-            base, n = skin[v.index]
-            d = (p - base).dot(n)
-            if d < gap: p += n * (gap - d)
-            new.append(p)
-        co = new
-    # fabric bridges hollows (navel, under the bust): smooth only where that moves the cloth outwards
-    for _ in range(iterations // 3):
-        new = []
-        for i, v in enumerate(verts):
-            if not nbrs[i] or v.is_boundary: new.append(co[i]); continue
-            avg = sum((co[j] for j in nbrs[i]), Vector()) / len(nbrs[i])
-            n = skin[v.index][1]
-            out = (avg - co[i]).dot(n)
-            new.append(co[i] + n * out * 0.6 if out > 0 else co[i])
-        co = new
-    for v, p in zip(verts, co): v.co = p
-
-
-def collision_proxy(h):
-    """A copy of the whole body with the chest smoothed (no nipples), for the shirt to collide with."""
-    px = h.copy(); px.data = h.data.copy(); px.name = 'kit_collider'
-    bpy.context.collection.objects.link(px)
-    px.shape_key_clear()
-    for m in list(px.modifiers): px.modifiers.remove(m)
-    gi = {g.index for g in px.vertex_groups if g.name in ('nipple', 'nippleTip')}
-    bm = bmesh.new(); bm.from_mesh(px.data); bm.verts.ensure_lookup_table()
-    dl = bm.verts.layers.deform.active
-    area = {v.index for v in bm.verts if any(v[dl].get(g, 0) > 0.01 for g in gi)}
-    for _ in range(4): area |= {e.other_vert(bm.verts[i]).index for i in list(area) for e in bm.verts[i].link_edges}
-    co = {i: bm.verts[i].co.copy() for i in area}
-    for k in range(240):
-        lam = 0.6 if k % 2 == 0 else -0.62
-        co = {i: co[i] + (sum(((co.get(j) or bm.verts[j].co) for j in (e.other_vert(bm.verts[i]).index for e in bm.verts[i].link_edges)), Vector())
-                          / len(bm.verts[i].link_edges) - co[i]) * lam for i in area}
-    for i, p in co.items(): bm.verts[i].co = p
-    bm.to_mesh(px.data); bm.free()
-    return px
-
-
-def cloth_sim(ob, collider, pin_z, chest_z, hem_z, frames=50):
-    """Let the shirt hang for real: Blender cloth, pinned along the collar and the tops of the shoulders, falling
-    under gravity around the body. A sewn tee is a looser tube than the body, so the fabric is told to be up to a
-    quarter larger towards the hem; it then hangs from the bust instead of following the waist. The settled shape
-    is baked into the mesh."""
-    sc = bpy.context.scene
-    pin = ob.vertex_groups.new(name='pin'); grow = ob.vertex_groups.new(name='grow')
-    for v in ob.data.vertices:
-        pin.add([v.index], min(1.0, max(0.0, (v.co.z - pin_z) / 0.03)), 'REPLACE')
-        t = min(1.0, max(0.0, (chest_z - v.co.z) / max(0.05, chest_z - hem_z)))
-        grow.add([v.index], 1 - t * t * (3 - 2 * t), 'REPLACE')  # weight 1 = keep size (chest), 0 = grow (hem)
-    coll = collider.modifiers.new('kit_collision', 'COLLISION')
-    collider.collision.thickness_outer = 0.005
-    collider.collision.cloth_friction = 2
-    cm = ob.modifiers.new('cloth', 'CLOTH')
-    with bpy.context.temp_override(object=ob, active_object=ob):
-        bpy.ops.object.modifier_move_to_index(modifier='cloth', index=0)
-    st = cm.settings
-    st.quality = 8; st.mass = 0.2; st.air_damping = 2.0
-    st.tension_stiffness = st.compression_stiffness = 15; st.shear_stiffness = 5; st.bending_stiffness = 0.25
-    st.vertex_group_mass = 'pin'; st.pin_stiffness = 1.0
-    st.vertex_group_shrink = 'grow'; st.shrink_min = -0.2; st.shrink_max = 0.0  # shrink_max can't go negative
-    cs = cm.collision_settings; cs.collision_quality = 4; cs.distance_min = 0.005; cs.use_self_collision = False
-    cm.point_cache.frame_start, cm.point_cache.frame_end = 1, frames
-    for f in range(1, frames + 1): sc.frame_set(f)
-    with bpy.context.temp_override(object=ob, active_object=ob):
-        bpy.ops.object.modifier_apply(modifier='cloth')
-    collider.modifiers.remove(coll)
-    for n in ('pin', 'grow'):
-        if ob.vertex_groups.get(n): ob.vertex_groups.remove(ob.vertex_groups[n])
-    sc.frame_set(1)
-
-
 def make_kit(h, c):
-    """Cut jersey, shorts and socks out of the body with clean plane cuts, push them out a little,
-    give them kit masks + number UVs, and remove the skin they cover."""
+    """Cut jersey, shorts and socks out of the body with clean plane cuts, let garments.py turn them into
+    draped cloth, add the number UVs, and remove the skin they cover."""
+    G = load_garments()
     rig = h.parent
     B = rig.data.bones
-    W = weights(h)
     pelvis_z = B['pelvis'].head_local.z
     neck = B['neck_01'].head_local
-    hem_z = pelvis_z + 0.01                           # jersey ends at the hips, over the top of the shorts
-    waist_z = hem_z + 0.045                           # shorts reach just far enough up under the jersey
+    hem_z = pelvis_z - 0.035                          # jersey hangs over the hips and the top of the shorts
+    waist_z = pelvis_z + 0.055                        # shorts reach well up under the jersey
     sleeve_t, shorts_t, socks_t = c.get('sleeve', 0.55), c.get('shorts_len', 0.45), c.get('socks_top', 0.12)
 
     def wsum(w, *names): return sum(w.get(n, 0) for n in names)
@@ -262,17 +160,14 @@ def make_kit(h, c):
         'socks': [(axis(f'calf_{s}', socks_t)[0], -axis(f'calf_{s}', socks_t)[1], (lambda s: lambda w, co: legw(w, s) > 0.3)(s)) for s in 'lr'],
     }
     coarse = {  # rough region first (generous), the planes then give the exact edges
-        'jersey': lambda w, co: co.z < neck.z + 0.12 and co.z > hem_z - 0.05 and max(legw(w, 'l'), legw(w, 'r')) < 0.5
+        'jersey': lambda w, co: co.z < neck.z + 0.12 and co.z > hem_z - 0.05
                   and wsum(w, *[k for k in w if k.startswith(('hand', 'index', 'middle', 'ring', 'pinky', 'thumb', 'lowerarm'))]) < 0.3,
         'shorts': lambda w, co: co.z < waist_z + 0.05 and wsum(w, 'spine_02', 'spine_03') < 0.5 and max(wsum(w, 'calf_l'), wsum(w, 'calf_r')) < 0.3
                   and max(armw(w, 'l'), armw(w, 'r')) < 0.2,
         'socks': lambda w, co: max(wsum(w, 'calf_l', 'foot_l'), wsum(w, 'calf_r', 'foot_r')) > 0.4,
     }
-    push = {'jersey': 0.016, 'shorts': 0.015, 'socks': 0.004}
-    DRAPE = {'jersey': (160, 0.012), 'shorts': (40, 0.010), 'socks': (4, 0.003)}  # (iterations, min gap to skin)
-
     pieces = {}
-    for name in ('jersey', 'shorts', 'socks'):
+    for name in ('shorts', 'socks', 'jersey'):
         ob = h.copy(); ob.data = h.data.copy(); ob.name = f'{c["name"]}.{name}'
         bpy.context.collection.objects.link(ob)
         ob.shape_key_clear()
@@ -289,55 +184,28 @@ def make_kit(h, c):
             gone = [v for v in bm.verts if (v.co - co).dot(no) > 1e-4 and may(wof(v), v.co)]
             bmesh.ops.delete(bm, geom=gone, context='VERTS')
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-        bm.verts.index_update(); bm.normal_update()
-        skin = {v.index: (v.co.copy(), v.normal.copy()) for v in bm.verts}  # body surface under the cloth
-        bottom = min((v.co.z for v in bm.verts), default=0)
-        for v in bm.verts:
-            d = push[name]
-            if name == 'shorts':
-                d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
-                if v.co.z > hem_z - 0.04: d = 0.002                         # tight waistband, well inside the jersey
-            if name == 'jersey' and v.co.z < pelvis_z + 0.25: d += 0.012 * min(1, (pelvis_z + 0.25 - v.co.z) / 0.2)  # looser at the waist
-            v.co += v.normal * d
-        drape(bm, skin, *DRAPE[name], nipple_groups=[g.index for g in ob.vertex_groups if g.name in ('nipple', 'nippleTip')])
         bm.to_mesh(ob.data); bm.free()
+        for uv in list(ob.data.uv_layers)[1:]: ob.data.uv_layers.remove(uv)
         ob.data.materials.clear()
-        mat = bpy.data.materials.get(f'kit_{name}') or bpy.data.materials.new(f'kit_{name}')
-        mat.use_nodes = True
-        bsdf = mat.node_tree.nodes.get('Principled BSDF'); bsdf.inputs['Base Color'].default_value = (1, 1, 1, 1); bsdf.inputs['Roughness'].default_value = 0.7
+        old = bpy.data.materials.get(f'kit_{name}')
+        if old: bpy.data.materials.remove(old)
+        mat = bpy.data.materials.new(f'kit_{name}'); mat.use_nodes = True
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        bsdf.inputs['Base Color'].default_value = (1, 1, 1, 1); bsdf.inputs['Roughness'].default_value = 0.85
         ob.data.materials.append(mat)
-        if name == 'jersey':
-            px = collision_proxy(h)
-            cloth_sim(ob, px, B['upperarm_l'].head_local.z + 0.025, B['spine_03'].head_local.z + 0.08, hem_z)
-            bpy.data.objects.remove(px, do_unlink=True)
-        sol = ob.modifiers.new('thickness', 'SOLIDIFY'); sol.thickness = 0.003; sol.offset = 1; sol.use_rim = True
-        bpy.context.view_layer.objects.active = ob
-        with bpy.context.temp_override(object=ob, active_object=ob):
-            bpy.ops.object.modifier_move_to_index(modifier='thickness', index=0)
-            bpy.ops.object.modifier_apply(modifier='thickness')
+        for p in ob.data.polygons: p.material_index = 0
         pieces[name] = ob
+        if name == 'socks':
+            shoes = next((o for o in rig.children_recursive if 'shoes' in o.name), None)
+            stub = G.split_shoe_socks(shoes) if shoes else None
+            if stub: G.join_sock_stubs(ob, stub)
+            G.make_socks(ob, h, rig, axis('calf_l', socks_t)[0].z)
+        elif name == 'shorts': G.make_shorts(ob, rig, waist_z)
+        else:
+            G.make_jersey(ob, h, rig, hem_z, waist_z)
+            G.lay_over(ob, pieces['shorts'], rig, hem_z)
 
-    # kit mask (vertex colour): R = main colour, G = sleeve colour, B = trim at the hems
     j = pieces['jersey']
-    attr = j.data.color_attributes.new('kitmask', 'BYTE_COLOR', 'POINT')
-    JW = weights(j)
-    bm = bmesh.new(); bm.from_mesh(j.data); bm.verts.ensure_lookup_table()
-    dist = {v.index: 0.0 for v in bm.verts if v.is_boundary}
-    frontier = list(dist)
-    while frontier:  # rough geodesic distance from the hems
-        nxt = []
-        for i in frontier:
-            for e in bm.verts[i].link_edges:
-                o = e.other_vert(bm.verts[i]).index
-                dd = dist[i] + e.calc_length()
-                if dd < 0.03 and dd < dist.get(o, 9): dist[o] = dd; nxt.append(o)
-        frontier = nxt
-    bm.free()
-    for i, v in enumerate(j.data.vertices):
-        arm = min(1, max(armw(JW[i], 'l'), armw(JW[i], 'r')) * 1.6)
-        trim = 1.0 if dist.get(i, 9) < 0.016 else 0.0
-        attr.data[i].color = ((1 - arm) * (1 - trim), arm * (1 - trim), trim, 1)
-
     # number UVs: front (u 0..0.5) and back (u 0.5..1) boxes, in metres around the chest
     chest_z = B['spine_03'].head_local.z
     uv = j.data.uv_layers.new(name='number')
@@ -349,26 +217,13 @@ def make_kit(h, c):
             else: u, vv = 0.5 * ((co.x + 0.06) / 0.12), (co.z - (chest_z + 0.01)) / 0.12
             uv.data[li].uv = (u, vv)
 
-    # remove skin the kit covers (with a margin so nothing peeks through at the hems while moving)
-    def covered(w, co):
-        torso = wsum(w, 'head', 'neck_01') < 0.05 and co.z > hem_z + 0.04 and (co - neck_co).dot(neck_no) < -0.035 \
-            and all(not (armw(w, s) > 0.3) or (co - axis(f'upperarm_{s}', sleeve_t)[0]).dot(axis(f'upperarm_{s}', sleeve_t)[1]) < -0.05 for s in 'lr') \
-            and max(legw(w, 'l'), legw(w, 'r')) < 0.3 and all(armw(w, s) < 0.05 or wsum(w, f'upperarm_{s}') > 0.5 for s in 'lr')
-        hips = co.z < waist_z - 0.03 and wsum(w, 'spine_02', 'spine_03') < 0.3 and all(
-            legw(w, s) < 0.3 or (co - axis(f'thigh_{s}', shorts_t)[0]).dot(axis(f'thigh_{s}', shorts_t)[1]) < -0.05 for s in 'lr') \
-            and max(wsum(w, 'calf_l'), wsum(w, 'calf_r')) < 0.1
-        return torso or hips
-    gone = {i for i, v in enumerate(h.data.vertices) if covered(W[i], v.co)}
-    bm = bmesh.new(); bm.from_mesh(h.data); bm.verts.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.index in gone for v in f.verts)], context='FACES_ONLY')
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-    bm.to_mesh(h.data); bm.free()
+    G.remove_covered_skin(h, pieces.values())
     return pieces
 
 
 # ---------------------------------------------------------------- spring bones
 # Extra deform bones the game simulates with spring physics (names start with spring_): a ponytail chain, the jersey
-# hem and the shorts flare. They are added to the rest pose without moving anything, and the cloth/hair vertices are
+# hem, the sleeve openings and the shorts flare. They are added to the rest pose without moving anything, and the cloth/hair vertices are
 # weighted to them with a smooth fall-off from the attachment, so animation is unchanged until the physics moves them.
 def smoothstep(t):
     t = min(1.0, max(0.0, t)); return t * t * (3 - 2 * t)
@@ -431,13 +286,15 @@ def add_spring_bones(h, pieces, c):
         for i in range(4):
             specs.append((f'spring_hair_{i + 1:02d}', 'head' if i == 0 else f'spring_hair_{i:02d}', pts[i], pts[i + 1], i > 0))
         jobs.append(('hair', hair, tie_z, top_c, tip_c))
-    # --- jersey hem: four bones (front, back, left, right) hanging from the pelvis
+    # --- jersey hem: six bones hanging from the pelvis: one in front of and one behind each thigh, and the two sides.
+    # They only add the loose swing: garments.lay_over already makes the hem follow the thighs.
     jer = pieces['jersey']
     jv = [v.co.copy() for v in jer.data.vertices]
     hem = min(p.z for p in jv)
     ring = [p for p in jv if p.z < hem + 0.03]
     cx = sum(p.x for p in ring) / len(ring); cy = sum(p.y for p in ring) / len(ring)
-    dirs = {'f': Vector((0, -1, 0)), 'b': Vector((0, 1, 0)), 'l': Vector((1, 0, 0)), 'r': Vector((-1, 0, 0))}
+    dirs = {'fl': Vector((0.6, -0.8, 0)), 'fr': Vector((-0.6, -0.8, 0)), 'bl': Vector((0.6, 0.8, 0)), 'br': Vector((-0.6, 0.8, 0)),
+            'l': Vector((1, 0, 0)), 'r': Vector((-1, 0, 0))}
     anchors = {}
     for k, d in dirs.items():
         r = max((Vector((p.x - cx, p.y - cy, 0)).dot(d) for p in ring))
@@ -454,6 +311,13 @@ def add_spring_bones(h, pieces, c):
         lc = sum(leg, Vector()) / len(leg)
         specs.append((f'spring_shorts_{s_}', f'thigh_{s_}', (lc.x, lc.y, sh_hem + 0.10), (lc.x, lc.y, sh_hem - 0.02), False))
         jobs.append(('shorts', sh, sh_hem, s_, sign))
+    # --- sleeves: one bone per arm, so the opening sags and swings when the arm moves
+    t_hem = c.get('sleeve', 0.55)
+    for s_ in 'lr':
+        ua = B[f'upperarm_{s_}']; a = ua.head_local.copy(); L = (ua.tail_local - a).length; d = (ua.tail_local - a) / L
+        p = a + d * (t_hem * L - 0.07)
+        specs.append((f'spring_sleeve_{s_}', f'upperarm_{s_}', p, p + Vector((0, 0, -0.08)), False))
+        jobs.append(('sleeve', jer, s_, a, d, t_hem * L))
     add_bones(rig, specs)
 
     for job in jobs:
@@ -478,10 +342,20 @@ def add_spring_bones(h, pieces, c):
                 d = Vector((v.co.x - ctr.x, v.co.y - ctr.y, 0))
                 if d.length < 1e-5: continue
                 d.normalize()
-                share = {f'spring_hem_{k}': max(0.0, d.dot(dv)) ** 2 for k, dv in dirs_.items()}
+                share = {f'spring_hem_{k}': max(0.0, d.dot(dv)) ** 6 for k, dv in dirs_.items()}
                 share = {k: w for k, w in share.items() if w > 0.02}
                 share = dict(sorted(share.items(), key=lambda kv: -kv[1])[:2])
-                spring[v.index] = (smoothstep(f) * 0.9, share)
+                spring[v.index] = (smoothstep(f) * 0.35, share)
+        elif kind == 'sleeve':
+            _, _, s_, a, d, th = job
+            arm = {g.index for g in obj.vertex_groups if g.name == f'upperarm_{s_}'}
+            under = (Vector((0, 0, -1)) - d * -d.z).normalized()  # only the underside sags, the top rests on the arm
+            for v in obj.data.vertices:
+                w = sum(g.weight for g in v.groups if g.group in arm)
+                f = 1 - (th - (v.co - a).dot(d)) / 0.09
+                r = v.co - a; r -= d * r.dot(d); low = smoothstep((r.normalized().dot(under) + 0.1) / 0.9)
+                if f <= 0 or w < 0.3 or low <= 0: continue
+                spring[v.index] = (smoothstep(f) * smoothstep((w - 0.3) / 0.5) * low * 0.7, {f'spring_sleeve_{s_}': 1.0})
         else:
             _, _, hem_z, s_, sign = job
             for v in obj.data.vertices:
