@@ -33,7 +33,7 @@ export type View = 'fp' | 'tp'; // first person (the shooter's eyes) or third pe
 /** Home camera per view. Third person: behind and right of the shooter, over her throwing shoulder. */
 export const HOME: Record<View, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
   fp: CAM_HOME,
-  tp: { pos: SHOOTER_SPOT.clone().add(new THREE.Vector3(0.97, 2.0, 2.55)), look: new THREE.Vector3(0.05, 0.85, 0) },
+  tp: { pos: SHOOTER_SPOT.clone().add(new THREE.Vector3(0.5, 2.35, 3.3)), look: new THREE.Vector3(0.0, 0.8, 0) },
 };
 
 export class Director {

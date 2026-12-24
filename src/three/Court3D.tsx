@@ -15,6 +15,8 @@ import Goal, { type GoalHandle } from './Goal';
 import Ball from './Ball';
 import AimGuide, { type AimGuideApi } from './AimGuide';
 import { Keeper, type KeeperHandle } from './keeper/Keeper';
+import { Shooter, type ShooterHandle } from './shooter/Shooter';
+import type { View } from './director';
 import Confetti, { type ConfettiApi } from './Confetti';
 import Overlay, { emptyOverlay, type OverlayState } from './game/Overlay';
 import { BANNER, pickLine } from './game/script';
@@ -40,6 +42,9 @@ interface Props {
 const FIXED_DT = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('dt')) || 0 : 0;
 // how much of the aim guide each level shows: the full arc, half of it, or only a faint target ring
 const AIM: Record<Level, number> = { latt: 1, medel: 0.5, svar: 0 };
+// third person (over the shooter's shoulder) unless ?view=fp asks for the shooter's own eyes
+const VIEW: View = new URLSearchParams(location.search).get('view') === 'fp' ? 'fp' : 'tp';
+const WINDUP = 0.3; // seconds of dragging until the shooter is fully wound up
 
 type SetOverlay = React.Dispatch<React.SetStateAction<OverlayState>>;
 
@@ -73,10 +78,11 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
   const ballView = useRef<BallViewApi>(null);
   const confetti = useRef<ConfettiApi>(null);
   const guide = useRef<AimGuideApi>(null);
+  const shooter = useRef<ShooterHandle>(null);
   const props = useRef({ armed, level, goals, taunt, thinking, activity, paused, onResult });
   props.current = { armed, level, goals, taunt, thinking, activity, paused, onResult };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const g = useMemo(() => createGameState(taunt, activity), []);
+  const g = useMemo(() => createGameState(taunt, activity, VIEW), []);
 
   const setMood = (m: Exclude<Mood, 'idle'>, secs: number) => {
     g.mood = m; g.moodT = secs;
@@ -88,10 +94,11 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     if (g.pending) return;
     const [text, tone] = BANNER[r];
     setOv((o) => ({ ...o, banner: { text, tone, id: Date.now() } }));
-    presentResult(g, r, { keeper: keeper.current, arena: arena.current, confetti: confetti.current, setMood });
+    presentResult(g, r, { keeper: keeper.current, shooter: shooter.current, arena: arena.current, confetti: confetti.current, setMood });
   }
 
   function fire(aim: THREE.Vector3, speed: number, curve: number) {
+    shooter.current?.throw({ aim, speed, curve }); // the ball leaves her hand where it is right now
     const s = launch(g.sim.pos.clone(), aim, speed, curve);
     g.sim.pos.copy(s.pos); g.sim.vel.copy(s.vel); g.sim.spin.copy(s.spin);
     resetBallState(g.sim); // physics keeps per-shot contact state keyed by the sim object
@@ -142,6 +149,14 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
       laugh: () => { sfx.laugh(); arena.current?.react('laugh'); },
       tease: () => { sfx.ticktock(); arena.current?.react('tease'); },
     });
+
+    // third person: the shooter winds up while the player drags, and carries the ball until the throw
+    const sh = shooter.current;
+    if (sh) {
+      if (g.phase === 'drag') { g.dragT += dt; g.pull = Math.min(1, g.dragT / WINDUP); }
+      sh.update(sdt, { phase: g.phase, drag: g.phase === 'drag' ? { pull: g.pull, aim: g.aim } : null, ball: g.sim.pos, time: g.time });
+      if (g.phase === 'ready' || g.phase === 'drag' || g.phase === 'hidden') sh.hand(g.sim.pos);
+    }
 
     // keeper first, so its colliders are current for this frame's physics
     const kp = keeper.current;
@@ -207,6 +222,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
       <Arena ref={arena} />
       <Goal ref={goal} />
       <Keeper ref={keeper} kit={kit} />
+      {VIEW === 'tp' && <Shooter ref={shooter} />}
       <Ball ref={ballView} />
       <AimGuide ref={guide} />
       <Confetti ref={confetti} />

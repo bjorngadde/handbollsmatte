@@ -1,0 +1,62 @@
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Kit } from '../../keepers';
+import type { ShooterApi, ShooterFrame } from '../types';
+import { SHOOTER_SPOT } from '../constants';
+import { buildSkeleton, D, setProfile } from '../keeper/skeleton';
+import { CH } from '../keeper/poses';
+import { FX } from '../keeper/fx';
+import { loadCharacter } from '../character/load';
+import { CharacterRig, characterDims } from '../character/rig';
+import mojaUrl from '../../assets/keeper/maja.glb?url';
+import { ShooterBrain } from './brain';
+
+/** The home team's red #7 (the visiting keeper wears something else). */
+export const HOME_KIT: Kit = { jersey: '#d62839', sleeve: '#d62839', stripe: null, shorts: '#ffffff', number: '#ffffff', edge: null, hair: '#55453f', socks: '#d62839', trim: '#d62839' };
+const SCALE = 1.05;
+
+export interface ShooterHandle extends ShooterApi { brain(): ShooterBrain | null; reset(): void; rig(): CharacterRig | null; ready(): boolean }
+
+/**
+ * The player's character in the third-person view (Maja, right-handed). Driven only by the game loop through the ref:
+ * update(dt, frame) each frame, hand() to park the ball, throw(shot) on release, outcome(r) after the result.
+ */
+export const Shooter = forwardRef<ShooterHandle, { kit?: Kit }>(function Shooter({ kit = HOME_KIT }, ref) {
+  const [gltf, setGltf] = useState<GLTF | null>(null);
+  useEffect(() => { loadCharacter(mojaUrl).then(setGltf).catch((e) => console.warn('Shooter failed to load', e)); }, []);
+  const kitRef = useRef(kit); kitRef.current = kit;
+
+  const br = useRef<ShooterBrain | null>(null);
+  const body = useMemo(() => {
+    if (!gltf) return null;
+    const saved = { ...D }; // D is shared with the keeper: build with her proportions, then restore
+    const dims = characterDims(gltf.scene, SCALE);
+    setProfile(dims);
+    const sk = buildSkeleton(), brain = new ShooterBrain(sk);
+    setProfile(saved);
+    const fresh = () => { const sv = { ...D }; setProfile(dims); const b = new ShooterBrain(sk); setProfile(sv); return b; };
+    br.current = brain;
+    return { sk, fresh, rig: new CharacterRig(gltf.scene, sk, kitRef.current, SCALE, '7') };
+  }, [gltf]);
+  useEffect(() => () => body?.rig.dispose(), [body]);
+  useLayoutEffect(() => { body?.rig.setKit(kit); }, [kit, body]);
+
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  useImperativeHandle(ref, () => ({
+    update(dt: number, f: ShooterFrame) {
+      if (!body || !br.current) return; const b = br.current, rig = body.rig;
+      b.tick(dt, f);
+      rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
+    },
+    hand: (out: THREE.Vector3) => (body && br.current ? br.current.ballPoint(out) : out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1)),
+    throw: (shot) => br.current?.release(shot),
+    outcome: (r) => br.current?.result_(r),
+    root: (out: THREE.Vector3) => out.copy(SHOOTER_SPOT),
+    headTop: (out: THREE.Vector3) => (body ? body.rig.headTop(out) : out.set(SHOOTER_SPOT.x, 1.9, SHOOTER_SPOT.z)),
+    brain: () => br.current, reset: () => { if (body) br.current = body.fresh(); }, rig: () => body?.rig ?? null, ready: () => !!body,
+  }), [body, tmp]);
+
+  return body ? <><primitive object={body.sk.root} /><primitive object={body.rig.group} /></> : null;
+});
+export default Shooter;

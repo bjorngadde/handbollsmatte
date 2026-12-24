@@ -1,5 +1,5 @@
 import { arenaSfx, sfx } from '../../sound';
-import type { ArenaApi, Mood, ShotResult } from '../types';
+import type { ArenaApi, Mood, ShooterApi, ShotResult } from '../types';
 import type { KeeperHandle } from '../keeper/Keeper';
 import type { ConfettiApi } from '../Confetti';
 import { HOLD } from './script';
@@ -7,6 +7,7 @@ import type { GameState } from './state';
 
 export interface ResultCast {
   keeper: KeeperHandle | null;
+  shooter: ShooterApi | null;
   arena: ArenaApi | null;
   confetti: ConfettiApi | null;
   setMood(m: Exclude<Mood, 'idle'>, secs: number): void;
@@ -16,6 +17,7 @@ export interface ResultCast {
 export function presentResult(g: GameState, r: ShotResult, c: ResultCast) {
   g.pending = r; g.held = 0; g.hold = HOLD[r];
   c.keeper?.outcome(r);
+  c.shooter?.outcome(r);
   c.arena?.react(r);
   const d = g.director, side = g.sim.pos.x >= 0 ? 1 : -1;
   if (r === 'goal' || r === 'corner') {

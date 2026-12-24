@@ -19,11 +19,14 @@ export interface PeopleZone { rows: number; halfWidth: number; stand: string }
 export const zoneFor = (cfg: QualityConfig): PeopleZone | null => cfg.people ? { stand: 'back', rows: cfg.people.rows, halfWidth: cfg.people.halfWidth } : null;
 export const inZone = (z: PeopleZone | null, s: Stand, r: number, x: number) => !!z && s.id === z.stand && r < z.rows && Math.abs(x) < z.halfWidth;
 
+export const GLSL_PALETTE = /* glsl */`
+vec3 skinTone(float t) { vec3 c = t < 0.22 ? vec3(0.93, 0.74, 0.6) : t < 0.5 ? vec3(0.82, 0.6, 0.44) : t < 0.76 ? vec3(0.6, 0.4, 0.28) : vec3(0.36, 0.23, 0.16); return pow(c, vec3(2.2)); }
+vec3 hairTone(float t) { float h = fract(t * 7.31); vec3 c = h < 0.3 ? vec3(0.1, 0.07, 0.05) : h < 0.55 ? vec3(0.35, 0.22, 0.12) : h < 0.78 ? vec3(0.85, 0.7, 0.4) : h < 0.9 ? vec3(0.55, 0.22, 0.1) : vec3(0.65, 0.65, 0.68); return pow(c, vec3(2.2)); }
+`;
 const GLSL_HEAD = /* glsl */`
 attribute vec4 aRand; attribute vec3 aCheerD;
 uniform float uTime, uTension; uniform vec4 uJump, uSave; uniform vec3 uOoh;
-vec3 skinTone(float t) { vec3 c = t < 0.22 ? vec3(0.93, 0.74, 0.6) : t < 0.5 ? vec3(0.82, 0.6, 0.44) : t < 0.76 ? vec3(0.6, 0.4, 0.28) : vec3(0.36, 0.23, 0.16); return pow(c, vec3(2.2)); }
-vec3 hairTone(float t) { float h = fract(t * 7.31); vec3 c = h < 0.3 ? vec3(0.1, 0.07, 0.05) : h < 0.55 ? vec3(0.35, 0.22, 0.12) : h < 0.78 ? vec3(0.85, 0.7, 0.4) : h < 0.9 ? vec3(0.55, 0.22, 0.1) : vec3(0.65, 0.65, 0.68); return pow(c, vec3(2.2)); }
+${GLSL_PALETTE}
 `;
 const GLSL_COLOR = /* glsl */`
 // vertex colour = region mask: mix the per-instance shirt / skin / hair tints by it
@@ -32,7 +35,7 @@ float mS = color.r, mK = color.g, mH = color.b, mR = clamp(1.0 - mS - mK - mH, 0
 vec3 ipc = instanceMatrix[3].xyz;
 float calm = 1.0 - 0.4 * (1.0 - smoothstep(2.0, 7.0, abs(ipc.x))) * (1.0 - smoothstep(-1.0, 0.0, ipc.z));
 float spark = aRand.w > 0.95 ? 2.2 : 1.0;
-vColor = (shirt * mS + skin * mK + hair * mH + rest * mR) * 0.6 * spark * calm * (1.0 - 0.8 * smoothstep(0.8, 7.5, ipc.y));
+vColor = (shirt * mS + skin * mK + hair * mH + rest * mR) * 0.95 * spark * calm * (1.0 - 0.5 * smoothstep(0.8, 8.0, ipc.y));
 `;
 const GLSL_MOVE = /* glsl */`
 vec3 transformed = vec3(position);

@@ -35,7 +35,9 @@ Planen är 3D (three.js via React Three Fiber) i `src/three/`. `src/three/Court3
 2D-planen (`src/Court.tsx`), som finns kvar: `?2d` i adressen, eller en enhet utan WebGL2, ger 2D. Allt är
 genererat i kod (geometri och texturer), inga filer laddas, så bygget är fortfarande en enda HTML-fil.
 
-- `Court3D.tsx` spelloopen: svep, fysik i fasta steg, resultat, humör, kamera; `director.ts` kameran (TV-vinklar, slowmo, klipp)
+- `Court3D.tsx` spelloopen, med delarna i `game/` (svep, tillstånd, humör, resultat, text); `director.ts` kameran (TV-vinklar, slowmo, klipp)
+- Tredjepersonsvy som standard: skytten Maja (`shooter/`) laddar upp medan man sveper och kastar; `?view=fp` ger förstapersonsvyn
+- `character/` delad figurmotor (GLB, skelett, ansikte, ögon, hår, dräkt) för målvakten Anna och skytten Maja; figurerna byggs i Blender (`tools/keeper`), publiken i `tools/crowd`
 - `physics.ts` bollens flykt (luftmotstånd, skruv, studs), stolpar, nät och domaren (`ShotJudge`); `flick.ts` svep → skott
 - `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör
 - `Goal.tsx` + `net.ts` målet och nätet (tygsimulering), `Ball.tsx` bollen, `arena/` + `Arena.tsx` hallen och publiken

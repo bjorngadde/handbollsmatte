@@ -47,7 +47,7 @@ export class CharacterRig {
   /** continuous clavicle swing (no flip when an arm points straight up) */
   stable = true;
 
-  constructor(scene: THREE.Object3D, private sk: Skeleton, kit: Kit, readonly scale = 1.05) {
+  constructor(scene: THREE.Object3D, private sk: Skeleton, kit: Kit, readonly scale = 1.05, label = '1') {
     const root = cloneSkinned(scene);
     this.group.add(root); root.updateMatrixWorld(true);
     root.traverse((o) => { if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone); });
@@ -99,7 +99,7 @@ export class CharacterRig {
     this.eyes = new EyeLook(this.group, wquat('head'));
     this.face = new FaceMorphs(this.group);
     this.group.scale.setScalar(scale);
-    this.mats = buildCharacterMaterials(this.group);
+    this.mats = buildCharacterMaterials(this.group, label);
     this.mats.setKit(kit);
     this.hair = new HairSway(B('head'), this.mats.sway, scale);
   }

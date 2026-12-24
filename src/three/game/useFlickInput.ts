@@ -34,21 +34,22 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
       if (g.pending && g.held > 0.5) { g.held = g.hold; return; } // tap to skip the replay
       if (g.phase !== 'ready') return;
       el.setPointerCapture?.(e.pointerId);
-      g.samples = [pos(e)]; g.phase = 'drag'; shot = null; on.current.hint(false);
+      g.samples = [pos(e)]; g.phase = 'drag'; g.dragT = 0; shot = null; on.current.hint(false);
       g.director.set('drag');
     };
     const move = (e: PointerEvent) => {
       if (g.phase !== 'drag') return;
       const p = pos(e);
       g.samples.push(p); if (g.samples.length > 40) g.samples.shift();
-      // the ball follows the finger a little
-      const s0 = g.samples[0];
-      const k = 2.2 / Math.max(300, el.clientHeight);
-      g.sim.pos.set(
-        BALL_READY.x + THREE.MathUtils.clamp((p.x - s0.x) * k, -0.4, 0.4),
-        BALL_READY.y + THREE.MathUtils.clamp(-(p.y - s0.y) * k * 0.5, -0.15, 0.25),
-        BALL_READY.z + THREE.MathUtils.clamp((p.y - s0.y) * k * 0.3, -0.25, 0.1),
-      );
+      if (g.view === 'fp') { // first person: the ball follows the finger a little (third person: it stays in her hand)
+        const s0 = g.samples[0];
+        const k = 2.2 / Math.max(300, el.clientHeight);
+        g.sim.pos.set(
+          BALL_READY.x + THREE.MathUtils.clamp((p.x - s0.x) * k, -0.4, 0.4),
+          BALL_READY.y + THREE.MathUtils.clamp(-(p.y - s0.y) * k * 0.5, -0.15, 0.25),
+          BALL_READY.z + THREE.MathUtils.clamp((p.y - s0.y) * k * 0.3, -0.25, 0.1),
+        );
+      }
       g.aim = dragAim(g.samples, camera, size(), g.sim.pos);
       shot = dragShot(g.samples, camera, size(), g.sim.pos, shot);
       if (!shot) guide.current?.hide();

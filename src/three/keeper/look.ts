@@ -10,6 +10,7 @@ const CAMERA = CAM_HOME.pos, NET = new THREE.Vector3(0, 1.0, -1);
 
 /** The world point the keeper looks at (ball in a save, otherwise whatever the current mood / aim asks for). */
 export function lookTarget(b: KeeperBrain, f: KeeperFrame | undefined, out: THREE.Vector3) {
+  if (b.lookFixed) return out.copy(b.lookFixed);
   const l = b.ex.look, ball = f?.ball;
   if (b.phase !== 'ready' && b.phase !== 'recover' && ball) return out.copy(ball.pos);
   if (l === 'camera') return out.copy(CAMERA);
@@ -45,8 +46,8 @@ export class Look {
     sk.neck.getWorldPosition(_n); _t.copy(b.lookT); sk.chest.worldToLocal(_t); _n.copy(sk.chest.worldToLocal(_n)); _t.sub(_n);
     const yaw = Math.atan2(_t.x, _t.z), pitch = Math.atan2(_t.y - 0.15, Math.hypot(_t.x, _t.z));
     const cy = clamp(yaw, -1.1, 1.1) - o[CH.head + 1], cp = -clamp(pitch, -0.7, 0.7) - o[CH.head];
-    if (dt <= 0) { this.fy = cy; this.fp = cp; this.hy.x = cy * 0.55 * this.w; this.hp.x = cp * 0.5 * this.w; this.hy.v = this.hp.v = 0; }
-    else { const k = 1 - Math.exp(-dt / 0.07); this.fy += (cy - this.fy) * k; this.fp += (cp - this.fp) * k; sm(this.hy, this.fy * 0.55, 10, 0.8, dt); sm(this.hp, this.fp * 0.5, 10, 0.8, dt); }
+    if (dt <= 0) { this.fy = cy; this.fp = cp; this.hy.x = cy * 0.55 * b.lookGain * this.w; this.hp.x = cp * 0.5 * b.lookGain * this.w; this.hy.v = this.hp.v = 0; }
+    else { const k = 1 - Math.exp(-dt / 0.07); this.fy += (cy - this.fy) * k; this.fp += (cp - this.fp) * k; sm(this.hy, this.fy * 0.55 * b.lookGain, 10, 0.8, dt); sm(this.hp, this.fp * 0.5 * b.lookGain, 10, 0.8, dt); }
     out.y = this.hy.x * this.w; out.p = this.hp.x * this.w;
   }
 

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STANDS, SEAT, rowPos, yawOf } from './layout';
 import type { QualityConfig } from '../quality';
+import { useThree } from '@react-three/fiber';
+import { buildAtlas, Impostors, type Atlas } from './CrowdImpostors';
 import { HeroCrowd, useCrowdVariants, zoneFor, inZone, type PeopleZone } from './CrowdPeople';
 
 /** Uniforms that drive every spectator: all animation lives in the vertex shader, zero per-frame CPU work per person. */
@@ -182,14 +184,23 @@ transformed = vec3(transformed.x * cs - (transformed.y) * sn, transformed.x * sn
 }
 
 export function Crowd({ u, cfg }: { u: CrowdU; cfg: QualityConfig }) {
+  const gl = useThree((t) => t.gl);
   const variants = useCrowdVariants();
   const hero = variants ? zoneFor(cfg) : null;
+  // atlas of the glb people (built once); if that fails we keep the box crowd
+  const atlas = useMemo<Atlas | null>(() => { if (!variants) return null; try { return buildAtlas(gl, variants); } catch (e) { console.warn('crowd atlas failed, using the box crowd', e); return null; } }, [gl, variants]);
+  useEffect(() => () => atlas?.dispose(), [atlas]);
   const meshes = useMemo(() => {
-    const full = personGeometry(cfg.crowdArms), lite = personGeometry(false);
-    const list = [buildPeople(STANDS, true, cfg.crowd, full, u, hero), buildPeople(STANDS, false, cfg.crowd * 0.8, lite, u)];
+    const list: THREE.InstancedMesh[] = [];
+    if (!atlas) {
+      const full = personGeometry(cfg.crowdArms), lite = personGeometry(false);
+      list.push(buildPeople(STANDS, true, cfg.crowd, full, u, hero), buildPeople(STANDS, false, cfg.crowd * 0.8, lite, u));
+    }
     list.push(buildFlags(cfg.crowd, u));
     return list;
-  }, [cfg.crowd, cfg.crowdArms, u, hero?.rows, hero?.halfWidth]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cfg.crowd, cfg.crowdArms, u, hero?.rows, hero?.halfWidth, !!atlas]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => meshes.forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }), [meshes]);
-  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}{variants && hero && <HeroCrowd variants={variants} u={u} cfg={cfg} shirt={shirtFor} />}</>;
+  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}
+    {atlas && <Impostors atlas={atlas} fill={cfg.impostors} hero={hero} u={u} shirt={shirtFor} />}
+    {variants && hero && <HeroCrowd variants={variants} u={u} cfg={cfg} shirt={shirtFor} />}</>;
 }

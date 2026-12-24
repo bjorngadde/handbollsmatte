@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { Kit } from '../../keepers';
 
-function numberTexture() {
+function numberTexture(label: string) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256;
   const x = c.getContext('2d')!;
   x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.font = '700 320px Fredoka, "Arial Rounded MT Bold", system-ui, sans-serif';
-  x.fillText('1', 128, 128); x.fillText('1', 384, 128); // front half | back half
+  x.fillText(label, 128, 128); x.fillText(label, 384, 128); // front half | back half
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; t.flipY = false;
   return t;
 }
@@ -16,8 +16,8 @@ const sheenOf = (c: THREE.Color) => { const h = { h: 0, s: 0, l: 0 }; c.getHSL(h
 export interface KitMats { jersey: THREE.Material; shorts: THREE.Material; socks: THREE.Material; setKit(kit: Kit): void; dispose(): void }
 
 /** Team-kit materials: jersey colours from a vertex-colour mask (r body, g sleeves, b trim) + a number via the second UV set; shorts and socks plain tinted. */
-export function buildKitMaterials(root: THREE.Object3D): KitMats {
-  const tex = numberTexture();
+export function buildKitMaterials(root: THREE.Object3D, label = '1'): KitMats {
+  const tex = numberTexture(label);
   const uni = {
     uMain: { value: new THREE.Color() }, uSleeve: { value: new THREE.Color() }, uTrim: { value: new THREE.Color() }, uNum: { value: new THREE.Color() },
     uTex: { value: tex },

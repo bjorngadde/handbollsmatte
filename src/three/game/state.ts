@@ -3,11 +3,12 @@ import { BALL_READY } from '../constants';
 import type { BallEvent, BallPhase, BallSim, Mood, ShotResult } from '../types';
 import { ShotJudge } from '../physics';
 import type { Sample } from '../flick';
-import { Director } from '../director';
+import { Director, type View } from '../director';
 
 /** All per-frame game state of the 3D court. It lives outside React and is mutated by the frame loop. */
-export function createGameState(taunt: number, activity: number) {
+export function createGameState(taunt: number, activity: number, view: View) {
   return {
+    view,
     phase: 'hidden' as BallPhase,
     sim: { pos: BALL_READY.clone(), vel: new THREE.Vector3(), spin: new THREE.Vector3() } as BallSim,
     samples: [] as Sample[],
@@ -34,7 +35,9 @@ export function createGameState(taunt: number, activity: number) {
     swished: false,
     crowdT: 0,
     focused: false, // depth of field is on (keeper close-up)
-    director: new Director(),
+    director: new Director(view),
+    pull: 0, // third person: how far the shooter has wound up (0..1)
+    dragT: 0,
     tmp: { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3() },
   };
 }

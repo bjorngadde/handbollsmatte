@@ -57,6 +57,13 @@ export class KeeperBrain {
   tenseW = 0; impact = 0; surprise = 0; lastResult: string | null = null;
   lookT = v();
   /** hand targets are authored for the cartoon's long arms; scale them about the shoulder for other bodies */
+  /** this body's proportions (D is a shared global, re-bound whenever this brain runs) */
+  readonly dims = { ...D };
+  /** scales the goal easing (the shooter's whip wants a snappier onset) */
+  easeK = 1; lookGain = 1;
+  bindDims() { Object.assign(D, this.dims); }
+  /** optional fixed gaze target (shooter) */
+  lookFixed: THREE.Vector3 | null = null;
   readonly armScale = (D.upper + D.fore) / (D0.upper + D0.fore);
   customColliders = false;
   fid = { k: -1, t0: 0, dur: 0, next: 2.5 };
@@ -86,12 +93,12 @@ export class KeeperBrain {
   }
   outcome(r: string) { this.lastResult = r; }
   updateColliders(dt: number) { updateColliders(this, dt); }
-  applyRig(dt: number, f?: KeeperFrame) { applyRig(this, dt, f); }
+  applyRig(dt: number, f?: KeeperFrame) { this.bindDims(); applyRig(this, dt, f); }
   rootYaw() { return this.pos[CH.yaw]; }
 
   // ---- main update ----
   update(dt: number, f: KeeperFrame) {
-    dt = Math.min(Math.max(dt, 1e-4), 1 / 20);
+    dt = Math.min(Math.max(dt, 1e-4), 1 / 20); this.bindDims();
     this.t += dt;
     const lp = LEVEL[f.level], boost = skillBoost(f.goals);
     resetExtra(this.ex); this.add.fill(0);
@@ -163,14 +170,7 @@ export class KeeperBrain {
     springStep(this.plantW, this.plantGoal, 28, 1, dt);
     springStep(this.stanceW, this.ex.stanceW, 14, 1, dt);
 
-    // springs
-    for (let i = 0; i < N_CH; i++) {
-      const sp = SPRING[i], st = { x: this.pos[i], v: this.vel[i] };
-      let g = this.goal[i];
-      if (FX.sec && EASE[i] > 0) { this.goalS[i] += (g - this.goalS[i]) * (1 - Math.exp(-dt / EASE[i])); g = this.goalS[i]; } else this.goalS[i] = g;
-      springStep(st, g, sp[0] * kappa, sp[1], dt);
-      this.pos[i] = st.x; this.vel[i] = st.v;
-    }
+    this.stepSprings(dt, kappa);
     stepFeet(this, dt, plantGoal === 1);
     breathe(this, dt, moodOn);
     if (FX.balance) this.balance.update(this, dt, moodOn);
@@ -178,6 +178,17 @@ export class KeeperBrain {
     updateFace(this, dt, moodOn);
     this.impact = Math.max(0, this.impact - dt); this.surprise = Math.max(0, this.surprise - dt);
     this.applyRig(dt, f);
+  }
+
+  /** pose channels chase the (eased) goals with their springs */
+  stepSprings(dt: number, kappa: number) {
+    for (let i = 0; i < N_CH; i++) {
+      const sp = SPRING[i], st = { x: this.pos[i], v: this.vel[i] };
+      let g = this.goal[i];
+      if (FX.sec && EASE[i] > 0) { this.goalS[i] += (g - this.goalS[i]) * (1 - Math.exp(-dt / (EASE[i] * this.easeK))); g = this.goalS[i]; } else this.goalS[i] = g;
+      springStep(st, g, sp[0] * kappa, sp[1], dt);
+      this.pos[i] = st.x; this.vel[i] = st.v;
+    }
   }
 
   /** a new mood from the game: pick a (non-repeating) Anna script variant */

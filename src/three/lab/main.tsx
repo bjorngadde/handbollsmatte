@@ -6,8 +6,9 @@ import GoalLab from './GoalLab';
 import ArenaLab from './ArenaLab';
 import GameLab from './GameLab';
 import AimLab from './AimLab';
+import ShooterLab from './ShooterLab';
 
-const scenes: Record<string, () => JSX.Element> = { keeper: KeeperLab, goal: GoalLab, arena: ArenaLab, game: GameLab, aim: AimLab };
+const scenes: Record<string, () => JSX.Element> = { keeper: KeeperLab, goal: GoalLab, arena: ArenaLab, game: GameLab, aim: AimLab, shooter: ShooterLab };
 const name = new URLSearchParams(location.search).get('scene') ?? 'arena';
 const Scene = scenes[name] ?? ArenaLab;
 createRoot(document.getElementById('root')!).render(<Scene />);

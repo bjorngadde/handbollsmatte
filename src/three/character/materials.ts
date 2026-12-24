@@ -10,8 +10,8 @@ export interface CharacterMats {
 }
 
 /** Re-material an MPFB character: kit from vertex masks, PBR skin / eyes / shoes, alpha-tested hair with a vertex-weighted ponytail sway. */
-export function buildCharacterMaterials(root: THREE.Object3D): CharacterMats {
-  const kit = buildKitMaterials(root);
+export function buildCharacterMaterials(root: THREE.Object3D, label = '1'): CharacterMats {
+  const kit = buildKitMaterials(root, label);
   const owned: { dispose(): void }[] = [];
   const upgrade = (src: THREE.MeshStandardMaterial, o: THREE.MeshPhysicalMaterialParameters = {}) => {
     const m = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, roughness: src.roughness, metalness: 0, side: THREE.DoubleSide, ...o }); owned.push(m); return m;
