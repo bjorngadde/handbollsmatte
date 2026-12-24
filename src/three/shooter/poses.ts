@@ -17,7 +17,8 @@ export function arm(b: ShooterBrain, side: number, delta: number[], pole: number
 }
 
 // ---- the 7 m stance and the wind-up (p = how far the player has pulled back, 0..1)
-const R_READY = [-0.2, 0.22, -0.2], R_WIND = [-0.14, 0.18, -0.5], L_READY = [0.06, 0.10, 0.42], L_WIND = [0.0, 0.12, 0.46];
+// ball cocked above and a little behind the throwing shoulder, elbow bent and out; further back behind the head as she winds up
+const R_READY = [-0.25, 0.3, -0.08], R_WIND = [-0.18, 0.32, -0.3], L_READY = [0.06, 0.10, 0.42], L_WIND = [0.0, 0.12, 0.46];
 const PR = [-0.9, 0.35, -0.25], PL = [0.8, -0.4, 0.2], PALM_BALL = [0, 0.5, 0.9];
 
 export function stance(b: ShooterBrain, p: number, rock: number) {

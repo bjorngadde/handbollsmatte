@@ -210,6 +210,13 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
         sim.paused = true; sim.ball.phase = 'ready'; const a = A(), g = (window as any).__keeperGrip?.(); if (g) g.twoHand = !one;
         sim.ball.pos.set(x, y, z); for (let k = 0; k < frames; k++) { a.holding(sim.ball.pos); a.update(1 / 60, frameFor()); } return sim.ball.pos.toArray();
       },
+      /** dev: the first `n` samples of a bone's local quaternion (x,y,z) after `warm` settled frames, stepping the full sim (like metrics) */
+      series: (bone: string, n = 40, dt = 1 / 60, warm = 120, still = true) => {
+        sim.autoMood = false; sim.paused = true; reset(); const rig = A().rig()!; if (still) { const bb = A().brain(); bb.nextWander = 1e9; bb.tx = bb.x; }
+        for (let i = 0; i < warm; i++) step(dt); const out: number[][] = [];
+        for (let i = 0; i < n; i++) { step(dt); const q = rig.bone(bone).quaternion; out.push([q.x, q.y, q.z].map((v) => +v.toFixed(4))); }
+        sim.autoMood = true; reset(); return out;
+      },
       /** dev: save grid (rows y, columns x), 3 seeds each: digits = saves; plus the clip chosen */
       grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2], seeds = 3) => {
         sim.autoMood = false; sim.paused = true; sim.level = level; setFx({ clips: clipsOn }); const rows: string[] = [];
@@ -232,17 +239,18 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
         }
         sim.autoMood = true; reset(); return out;
       },
-      metrics: (names?: string[]) => {
+      metrics: (names?: string[], dtMode: boolean | number = false) => {
         const SC: Record<string, [Ev, number]> = {
           save1: [{ kind: 'shot', x: 0.15, y: 1.3, speed: 12 }, 3.4], save2: [{ kind: 'shot', x: 0, y: 0.3, speed: 12 }, 3.4], save3: [{ kind: 'shot', x: -0.8, y: 1.0, speed: 12 }, 3.4], save4: [{ kind: 'shot', x: 1.3, y: 1.9, speed: 12 }, 3.4],
-          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], diveLow: [{ kind: 'shot', x: 1.3, y: 0.3, speed: 12 }, 6.5], diveHi: [{ kind: 'shot', x: -1.4, y: 1.6, speed: 12 }, 6.5], diveLowL: [{ kind: 'shot', x: -1.3, y: 0.25, speed: 12 }, 6.5], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8], shuffle: [null, 7],
+          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], diveLow: [{ kind: 'shot', x: 1.3, y: 0.3, speed: 12 }, 6.5], diveHi: [{ kind: 'shot', x: -1.4, y: 1.6, speed: 12 }, 6.5], diveLowL: [{ kind: 'shot', x: -1.3, y: 0.25, speed: 12 }, 6.5], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8], shuffle: [null, 7], jIdle: [null, 6], jStill: [null, 6], jAim: [null, 6], jHold: [{ kind: 'shot', x: 0.1, y: 1.2, speed: 11 }, 7],
         };
         const out: Record<string, MetricRun> = {}; sim.autoMood = false; sim.paused = true;
         for (const n of names ?? Object.keys(SC)) {
           const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain(), 50, (i) => !!A().clips()?.footLocked(i), () => !!A().clips()?.cur);
           reset(); for (let i = 0; i < 60; i++) { step(1 / 60); m.sample(1 / 60, false); } // settle (not measured)
+          if (n === 'jStill') { const bb = A().brain(); bb.nextWander = 1e9; bb.tx = bb.x; }
           m.reset(); sim.ev = ev; if (ev?.kind === 'mood') sim.mood = ev.m; if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
-          for (let i = 0; i < Math.round(T * 60); i++) { if (n === 'shuffle') { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; } step(1 / 60); m.sample(1 / 60, true); }
+          for (let i = 0; i < Math.round(T * 60); i++) { const dt = typeof dtMode === 'number' ? dtMode : dtMode ? (i % 2 ? 1 / 45 : 1 / 120) : 1 / 60; if (n === 'jStill' && i === 0) { const bb = A().brain(); bb.nextWander = 1e9; bb.tx = bb.x; } if (n === 'jAim') { const t = i / 60; sim.aim = new THREE.Vector3(Math.sin(t * 1.3) * 1.4, 1, 0); } if (n === 'shuffle') { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; } step(dt); m.sample(dt, n === 'jHold' ? i > 150 : true); }
           sim.aim = null;
           out[n] = m.result();
         }

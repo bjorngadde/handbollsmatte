@@ -34,7 +34,9 @@ export class ShooterClips {
         L.setWeights(W(1)); L.resume(1, { rate2: 1.35, fadeOut: 0.35 }); this.tw = 'throw';
       } else if (b.mode !== 'drag' && b.mode !== 'ready') { L.stop(0.15); this.tw = 'none'; }
       else if (pull < 0.02 && b.mode === 'ready') { L.stop(0.15); this.tw = 'none'; }
-      else { L.seek(ShooterClips.T0 + (ShooterClips.T1 - ShooterClips.T0) * smooth(pull)); L.setWeights(W(0.65 * smooth(clamp(pull * 2, 0, 1)))); }
+      // while she winds up the clip only twists her trunk: its arm holds the ball out in front of the chest, the
+      // procedural arm cocks it back behind the head; the clip takes the arm at the release
+      else { const k = smooth(clamp(pull * 2, 0, 1)); L.seek(ShooterClips.T1 - 0.08 + 0.08 * smooth(pull)); L.setWeights({ pelvis: 0, spine: 0.5 * k, head: 0, armL: 0, armR: 0, legL: 0, legR: 0 }); }
     } else if (this.tw === 'throw' && !L.cur) this.tw = 'none';
     return this.tw === 'wind' || (this.tw === 'throw' && b.mode === 'throw');
   }

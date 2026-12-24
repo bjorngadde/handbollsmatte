@@ -80,9 +80,9 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
         rig.stable = FX.ik;
         rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt);
         layer?.update(dt);
-        phys?.update(dt);
-        if (FX.ik) limits?.apply(dt); else limits?.reset();
-        if (grip) { const hb = b.heldBall; if (hb) grip.holdBall(hb, 1); dir?.openHands(grip); grip.apply(dt); }
+        if (FX.phys) phys?.update(dt);
+        if (FX.ik && FX.limits) limits?.apply(dt); else limits?.reset();
+        if (grip && FX.grip) { const hb = b.heldBall; if (hb) grip.holdBall(hb, 1); dir?.openHands(grip); grip.apply(dt); }
         dir?.post();
         fitColliders(b, rig, dt);
         rig.setFace(b.face, b.eyeYaw, b.eyePitch);

@@ -211,10 +211,26 @@ export class ClipLibrary {
         for (let b = 0; b < nb; b++) { const it = ip[b]; if (it) { it.evaluate(t); qq.fromArray(it.resultBuffer as ArrayLike<number> as number[]); } else qq.copy(rest.q[rest.idx.get(bones[b])!]); qq.normalize().toArray(q, (f * nb + b) * 4); }
         if (ipp) { ipp.evaluate(t); pos.set(ipp.resultBuffer as ArrayLike<number> as number[], f * 3); } else pos.set([pr.x, pr.y, pr.z], f * 3);
       }
-      despike(q, n, nb);
+      despike(q, n, nb); deglitch(q, n, nb);
       const c = new Clip(a.name, { ...info, frames: n, fps }, bones, n, q, pos); lib.analyse(c); lib.clips.set(a.name, c);
     }
     return lib;
+  }
+}
+
+/**
+ * Single-frame noise in the captured data (the Mixamo idles carry ~1 degree spikes every few frames: a 7 Hz tremor on the spine when the idle
+ * plays on top of the pose). A 3-tap median per component removes isolated spikes and leaves ramps and real peaks alone: only small
+ * deviations (< 0.08 rad) from the neighbours' median are replaced.
+ */
+function deglitch(q: Float32Array, n: number, nb: number, passes = 2) {
+  const a = Q(), b = Q(), m = Q(), c = Q(), med = (x: number, y: number, z: number) => Math.max(Math.min(x, y), Math.min(Math.max(x, y), z));
+  for (let p = 0; p < passes; p++) for (let j = 0; j < nb; j++) for (let f = 1; f < n - 1; f++) {
+    a.fromArray(q, ((f - 1) * nb + j) * 4); b.fromArray(q, (f * nb + j) * 4); c.fromArray(q, ((f + 1) * nb + j) * 4);
+    if (a.dot(b) < 0) a.set(-a.x, -a.y, -a.z, -a.w); if (c.dot(b) < 0) c.set(-c.x, -c.y, -c.z, -c.w);
+    m.set(med(a.x, b.x, c.x), med(a.y, b.y, c.y), med(a.z, b.z, c.z), med(a.w, b.w, c.w)).normalize();
+    const dev = 2 * Math.acos(Math.min(1, Math.abs(m.dot(b))));
+    if (dev > 0.003 && dev < 0.08) m.toArray(q, (f * nb + j) * 4);
   }
 }
 
