@@ -121,6 +121,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     }),
   });
 
+  useEffect(() => { g.director.set('intro', true); }, [g]); // match start: the opening crane shot
   useEffect(() => { if (paused) crowd(-1); }, [paused]);
   useEffect(() => () => crowd(-1), []);
 
@@ -138,7 +139,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     const sdt = dt * g.scale;
 
     // arm / disarm the ball
-    if (P.armed && !g.wasArmed) { placeBall(g); g.phase = 'ready'; g.readyT = 0; g.pending = null; g.judge.reset(); d.set('home'); }
+    if (P.armed && !g.wasArmed) { placeBall(g); g.phase = 'ready'; g.readyT = 0; g.pending = null; g.judge.reset(); if (d.shot !== 'intro') d.set('home'); }
     if (!P.armed && g.wasArmed && g.phase !== 'flying') g.phase = 'hidden';
     g.wasArmed = P.armed;
     if (g.phase === 'ready') { g.readyT += dt; if (g.readyT > 2.2) showHint(true); }

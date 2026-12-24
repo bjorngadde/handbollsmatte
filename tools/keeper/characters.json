@@ -21,7 +21,12 @@
     "eyebrows": "eyebrow010",
     "eyelashes": "eyelashes02",
     "eyes_material": "bluegreen",
-    "shoes": "shoes05"
+    "shoes": "shoes05",
+    "brow_color": [
+      0.3,
+      0.19,
+      0.11
+    ]
   },
   "maja": {
     "name": "Maja",
@@ -50,6 +55,11 @@
       0.09,
       0.06,
       0.05
+    ],
+    "brow_color": [
+      0.08,
+      0.055,
+      0.045
     ]
   }
 }

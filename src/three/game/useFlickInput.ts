@@ -32,6 +32,7 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
     const down = (e: PointerEvent) => {
       if (on.current.paused()) return;
       if (g.pending && g.held > 0.5) { g.held = g.hold; return; } // tap to skip the replay
+      if (g.director.shot === 'intro') g.director.set('home'); // ... or the opening crane shot
       if (g.phase !== 'ready') return;
       el.setPointerCapture?.(e.pointerId);
       g.samples = [pos(e)]; g.phase = 'drag'; g.dragT = 0; shot = null; on.current.hint(false);

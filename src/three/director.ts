@@ -12,11 +12,15 @@ export type Shot =
   | 'flight' // ball released: follow it partway
   | 'netcam' // cut: behind the goal, looking out through the net (goals)
   | 'keeper' // cut: close-up of the keeper's reaction (saves)
-  | 'push'; // slow push in on the keeper (laugh / tease while the player thinks)
+  | 'push' // slow push in on the keeper (laugh / tease while the player thinks)
+  | 'intro' // match start: crane down from high over the court in an arc, landing on the home shot
+  | 'orbit'; // corner goal: sweep from behind the goal round to the front, circling the ball in the net
 
 interface Ctx { ball: THREE.Vector3; keeper: THREE.Vector3; head: THREE.Vector3; time: number }
 
 const v = () => new THREE.Vector3();
+const smoother = (t: number) => { t = THREE.MathUtils.clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
+export const INTRO_SECONDS = 4.2;
 
 /** Implicit critically damped spring, stable at any dt. */
 function spring(x: THREE.Vector3, vel: THREE.Vector3, target: THREE.Vector3, w: number, dt: number) {
@@ -64,6 +68,8 @@ export class Director {
     this.cut = cut;
   }
   private cut = false;
+  private track = false; // path shots place the camera exactly instead of springing towards it
+  private introPath = new THREE.CubicBezierCurve3(new THREE.Vector3(-7, 9, 25), new THREE.Vector3(7, 6.5, 18), new THREE.Vector3(3.5, 3.4, 13.5), v());
 
   bump(amount: number) { this.shake = Math.min(1, this.shake + amount); }
 
@@ -77,7 +83,30 @@ export class Director {
   private target(c: Ctx) {
     const t = this.shotT, s = this.side;
     let w = 3, fov = this.homeFov();
+    this.track = false;
     switch (this.shot) {
+      case 'intro': {
+        // a crane: high over the centre line, down and round in an arc, landing exactly on the home shot
+        const k = smoother(t / INTRO_SECONDS), h = this.home;
+        this.introPath.v3.copy(h.pos);
+        this.introPath.getPoint(k, this.tPos);
+        this.tLook.set(0, 1.6, 9).lerp(h.look, smoother(t / (INTRO_SECONDS * 0.8)));
+        fov = THREE.MathUtils.lerp(62, fov, k);
+        this.track = true;
+        if (t >= INTRO_SECONDS) this.set('home');
+        break;
+      }
+      case 'orbit': {
+        // round the goal from behind-the-net on the ball's side to a low front three-quarter on the other side
+        const k = smoother(t / 1.9);
+        const a = s * THREE.MathUtils.lerp(2.35, -0.75, k); // angle about the goal, 0 = straight out at the shooter
+        const r = THREE.MathUtils.lerp(3.6, 4.4, k);
+        const cx = c.ball.x * 0.4, cz = -0.25;
+        this.tPos.set(cx + Math.sin(a) * r, THREE.MathUtils.lerp(1.3, 1.75, k), cz + Math.cos(a) * r);
+        this.tLook.set(cx, 0.95, cz);
+        fov = 50; this.track = true;
+        break;
+      }
       case 'home':
       case 'drag': {
         const tall = THREE.MathUtils.clamp((0.75 - this.aspect) / 0.3, 0, 1); // 0 at 3:4, 1 at ~1:2
@@ -110,9 +139,9 @@ export class Director {
         break;
       }
       case 'keeper': {
-        // front three-quarter close-up of the keeper's face, gentle push in
-        const d = Math.min(1, t / 2);
-        this.tPos.set(c.keeper.x + s * (1.1 - 0.25 * d), 1.45, c.keeper.z + 3.0 - 0.6 * d);
+        // front three-quarter close-up of the keeper's face, arcing slowly round her while it pushes in
+        const d = smoother(t / 2.2), a = s * (0.5 - 0.42 * d), r = 3.15 - 0.6 * d;
+        this.tPos.set(c.keeper.x + Math.sin(a) * r, 1.45 + 0.1 * d, c.keeper.z + Math.cos(a) * r);
         this.tLook.set(c.keeper.x, c.head.y - 0.5, c.keeper.z);
         fov = 40; w = 2.2;
         break;
@@ -131,7 +160,7 @@ export class Director {
     this.aspect = aspect;
     this.shotT += dt;
     const { w, fov } = this.target(c);
-    if (this.cut) {
+    if (this.cut || this.track) {
       this.pos.copy(this.tPos); this.look.copy(this.tLook); this.fov = fov;
       this.pv.set(0, 0, 0); this.lv.set(0, 0, 0); this.fv = 0; this.cut = false;
     } else {

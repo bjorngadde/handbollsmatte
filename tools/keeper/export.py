@@ -95,7 +95,11 @@ def main():
             s = TEX_SIZE.get(part, 512)
             if img.size[0] > s: img.scale(s, s)
             done_images.add(img.name)
-        tint = (*CHAR_INFO.get('hair_color', (1, 1, 1)), 1) if part in ('hair', 'brows') else (1, 1, 1, 1)  # multiplies the texture
+        if part == 'brows' and img:  # MPFB brow textures are near-black: repaint them in the character's brow colour, keep the alpha
+            px = list(img.pixels); r, g, b_ = CHAR_INFO.get('brow_color', (0.25, 0.16, 0.1))
+            for k in range(0, len(px), 4): px[k], px[k + 1], px[k + 2] = r, g, b_
+            img.pixels = px; img.update()
+        tint = (*CHAR_INFO.get('hair_color', (1, 1, 1)), 1) if part == 'hair' else (1, 1, 1, 1)  # multiplies the texture
         mat = simple_material(f'm_{part}', img, alpha=part in ('hair', 'brows', 'lashes'), color=tint,
                               rough={'body': 0.55, 'eyes': 0.08, 'teeth': 0.25, 'tongue': 0.35, 'hair': 0.45}.get(part, 0.6))
         # one material per part: fold the body's extra slots (lips, nails, ...) into the skin

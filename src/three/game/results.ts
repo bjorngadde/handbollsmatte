@@ -24,7 +24,7 @@ export function presentResult(g: GameState, r: ShotResult, c: ResultCast) {
     sfx.goal(); arenaSfx.roar(r === 'corner' ? 1.3 : 1); c.setMood('sad', 2.2);
     // slow motion as the ball hits the net, then cut behind the goal to watch the net settle
     g.slowUntil = g.time + (r === 'corner' ? 0.85 : 0.6);
-    g.cutAt = g.slowUntil; g.cutTo = () => d.set('netcam', true, side);
+    g.cutAt = g.slowUntil; g.cutTo = () => d.set(r === 'corner' ? 'orbit' : 'netcam', true, side); // krysset gets the sweeping orbit
     c.confetti?.burst(g.tmp.a.set(g.sim.pos.x, Math.min(1.8, g.sim.pos.y), -0.4), r === 'corner' ? 1.3 : 1);
     d.bump(0.35);
   } else if (r === 'save') {
