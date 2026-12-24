@@ -1,8 +1,10 @@
 import { useEffect, useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { STANDS, SEAT, rowPos } from './layout';
 import { GLSL_PALETTE, inZone, type PeopleZone } from './CrowdPeople';
 import type { CrowdU } from './Crowd';
+import { moment } from './fx';
 
 /**
  * Far-row spectators as Y-locked billboards cut from the same crowd.glb people: each variant is rendered once at load into an atlas
@@ -74,7 +76,7 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
   g.setAttribute('aVar', new THREE.InstancedBufferAttribute(new Float32Array(vr), 1));
   const mat = new THREE.ShaderMaterial({
     fog: true, side: THREE.DoubleSide,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMask: { value: null }, uLight: { value: null }, uQuad: { value: new THREE.Vector4(atlas.halfW, atlas.y0, atlas.y1, atlas.n) }, uAmb: { value: 1.1 }, uKey: { value: 1.3 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMask: { value: null }, uLight: { value: null }, uQuad: { value: new THREE.Vector4(atlas.halfW, atlas.y0, atlas.y1, atlas.n) }, uAmb: { value: 1.1 }, uKey: { value: 1.3 }, uDim: { value: 0 } }]),
     vertexShader: `attribute vec3 aShirt; attribute vec4 aRand; attribute float aVar;
       uniform vec4 uQuad; uniform float uTime, uTension; uniform vec4 uJump, uSave; uniform vec3 uOoh;
       varying vec2 vUv; varying vec3 vShirt, vSkin, vHair; varying float vK;
@@ -108,7 +110,7 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform sampler2D uMask, uLight; uniform float uAmb, uKey;
+    fragmentShader: `uniform sampler2D uMask, uLight; uniform float uAmb, uKey, uDim;
       varying vec2 vUv; varying vec3 vShirt, vSkin, vHair; varying float vK;
       #include <fog_pars_fragment>
       void main(){
@@ -116,7 +118,7 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
         vec3 mk = m.rgb / max(m.a, 0.001);
         float L = texture2D(uLight, vUv).r;
         float rest = clamp(1.0 - mk.r - mk.g - mk.b, 0.0, 1.0);
-        vec3 col = (vShirt * mk.r + vSkin * mk.g + vHair * mk.b + vec3(0.05, 0.07, 0.13) * rest) * vK * (uAmb + uKey * L);
+        vec3 col = (vShirt * mk.r + vSkin * mk.g + vHair * mk.b + vec3(0.05, 0.07, 0.13) * rest) * vK * (uAmb + uKey * L) * (1.0 - 0.16 * uDim);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -134,5 +136,6 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
 export function Impostors({ atlas, fill, hero, u, shirt }: { atlas: Atlas; fill: number; hero: PeopleZone | null; u: CrowdU; shirt: Parameters<typeof buildImpostors>[4] }) {
   const mesh = useMemo(() => buildImpostors(atlas, fill, hero, u, shirt), [atlas, fill, hero?.rows, hero?.halfWidth, u, shirt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mesh.dispose(); }, [mesh]);
+  useFrame(() => { (mesh.material as THREE.ShaderMaterial).uniforms.uDim.value = moment.dim; });
   return <primitive object={mesh} />;
 }

@@ -7,8 +7,9 @@ import { GOAL_HALF, POST } from '../constants';
 
 const hash = (n: number) => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; };
 
-export interface FxU { uTime: { value: number }; uBurst: { value: THREE.Vector2 }; uPx: { value: number } }
-export const makeFxU = (): FxU => ({ uTime: { value: 0 }, uBurst: { value: new THREE.Vector2(-99, 1) }, uPx: { value: 600 } });
+/** uBurst = (start, duration, strength); uBeam = (goal start, goal duration, save start, save duration); uDim = drag dim 0..1 */
+export interface FxU { uTime: { value: number }; uBurst: { value: THREE.Vector3 }; uPx: { value: number }; uTension: { value: number }; uBeam: { value: THREE.Vector4 }; uDim: { value: number } }
+export const makeFxU = (): FxU => ({ uTime: { value: 0 }, uBurst: { value: new THREE.Vector3(-99, 1, 1) }, uPx: { value: 600 }, uTension: { value: 0 }, uBeam: { value: new THREE.Vector4(-99, 1, -99, 1) }, uDim: { value: 0 } });
 
 const STAR = /* glsl */`
 float star(vec2 p, float arm) { float r = length(p); float g = exp(-r * r * 14.0); float cross = exp(-abs(p.x) * 34.0) * exp(-abs(p.y) * 3.5) + exp(-abs(p.y) * 34.0) * exp(-abs(p.x) * 3.5);
@@ -28,27 +29,35 @@ export function Flashes({ u, count }: { u: FxU; count: number }) {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aRand', new THREE.BufferAttribute(rnd, 4));
     const m = new THREE.ShaderMaterial({
       uniforms: u as unknown as Record<string, THREE.IUniform>, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-      vertexShader: `attribute vec4 aRand; uniform float uTime, uPx; uniform vec2 uBurst; varying float vI;
+      vertexShader: `attribute vec4 aRand; uniform float uTime, uPx, uTension; uniform vec3 uBurst; varying float vI; varying float vS;
         void main(){
           float bt = uTime - uBurst.x - length(position.xz) * 0.03; // burst ripples out from the goal
-          float burst = (bt > 0.0 && bt < uBurst.y) ? sin(3.14159 * bt / uBurst.y) : 0.0;
-          float rate = 0.07 + aRand.y * 0.1 + burst * (1.2 + aRand.z * 2.5) * step(aRand.w, 0.25 + burst * 0.6);
+          float burst = (bt > 0.0 && bt < uBurst.y) ? sin(3.14159 * bt / uBurst.y) * uBurst.z : 0.0;
+          float tens = clamp(uTension, 0.0, 1.0);
+          // idle sparkle, a crackle while the player drags, a storm on a result
+          float rate = 0.12 + aRand.y * 0.22 + tens * (0.5 + aRand.z * 1.6) * step(aRand.w, 0.55) + burst * (2.0 + aRand.z * 4.0) * step(aRand.w, 0.45 + burst * 0.45);
           float t = uTime * rate + aRand.x * 40.0; float f = fract(t);
-          float w = 0.14 * rate; float k = f < w ? 1.0 - f / w : 0.0; vI = k * k;
+          float w = min(0.16 * rate, 0.6); float k = f < w ? 1.0 - f / w : 0.0; vI = k * k;
+          vS = 0.7 + aRand.y * 0.6 + step(0.9, aRand.z) * 0.6;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = vI > 0.001 ? clamp(uPx * 0.03 * (0.6 + aRand.y) * 11.0 / -mv.z, 6.0, 70.0) : 0.0;
+          float dist = max(-mv.z, 0.5);
+          gl_PointSize = vI > 0.001 ? clamp(uPx * 0.14 * vS * (0.6 + 0.4 * vI) / dist * 4.0, 10.0, 150.0) : 0.0;
         }`,
-      fragmentShader: `varying float vI; ${STAR}
-        void main(){ vec2 p = (gl_PointCoord - 0.5) * 2.0; float a = star(p * 0.9, 0.7) * vI;
-          gl_FragColor = vec4(vec3(1.0, 0.97, 0.92) * a * 3.5, 1.0); }`,
+      fragmentShader: `varying float vI; varying float vS; ${STAR}
+        void main(){ vec2 p = (gl_PointCoord - 0.5) * 2.0; float r2 = dot(p, p);
+          float core = exp(-r2 * 70.0) * 5.0;                // short bright core
+          float halo = exp(-r2 * 6.0) * 0.55;                 // soft halo that blooms
+          float rays = (exp(-abs(p.x) * 40.0) * exp(-abs(p.y) * 3.0) + exp(-abs(p.y) * 40.0) * exp(-abs(p.x) * 3.0)) * 1.2; // glint cross
+          float a = (core + halo + rays) * vI * smoothstep(1.0, 0.7, length(p));
+          gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * a * 1.6, 1.0); }`,
     });
     return { geo: g, mat: m };
   }, [count, u]);
   useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
   const size = useThree((s) => s.size), gl = useThree((s) => s.gl);
   useFrame(() => { u.uPx.value = size.height * gl.getPixelRatio(); });
-  return <points geometry={geo} material={mat} frustumCulled={false} renderOrder={5} />;
+  return <points ref={(o) => { o?.layers.set(1); }} geometry={geo} material={mat} frustumCulled={false} renderOrder={5} />;
 }
 
 /** Soft anamorphic flare on every ceiling rig panel (high tier): one Points draw, world-sized sprites. */
@@ -130,4 +139,21 @@ export function ContactBlobs() {
       <primitive object={keeper} scale={[1.15, 1, 0.95]} renderOrder={3} />
     </>
   );
+}
+
+let poolTex: THREE.CanvasTexture | null = null;
+const poolTexture = () => poolTex ??= (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d')!, g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(cv);
+})();
+
+/** The "penalty moment" spotlight: a warm pool of light on the floor in front of the goal that fades in while the player drags. */
+export function SpotPool({ u }: { u: FxU }) {
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: poolTexture(), color: new THREE.Color(1.0, 0.86, 0.62), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), []);
+  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), []);
+  useFrame(() => { mat.opacity = 0.55 * u.uDim.value; mat.visible = mat.opacity > 0.003; });
+  return <mesh geometry={geo} material={mat} position={[0, 0.03, 1.6]} scale={[7.5, 1, 6.5]} renderOrder={2} />;
 }

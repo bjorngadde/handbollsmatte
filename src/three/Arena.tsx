@@ -8,8 +8,9 @@ import { floorTexture, floorGeometry, FLOOR_CENTER_Z } from './arena/floor';
 import { ledTextures, LED_PERIOD, LED_H, type LedSet } from './arena/led';
 import { Crowd, makeCrowdU } from './arena/Crowd';
 import { Stands, Roof, Shafts, Scoreboard, FarGoal, RIG_X, RIG_Z, RIG_Y } from './arena/Structure';
-import { Flashes, RigFlares, LedSpill, ContactBlobs, makeFxU } from './arena/Fx';
-import { gradePunch } from './arena/fx';
+import { Flashes, RigFlares, LedSpill, ContactBlobs, SpotPool, makeFxU } from './arena/Fx';
+import { Beams } from './arena/Beams';
+import { gradePunch, moment } from './arena/fx';
 
 const RIG_POS = RIG_X.flatMap((x) => RIG_Z.map((z) => [x, RIG_Y - 0.1, z] as [number, number, number]));
 
@@ -85,7 +86,18 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
   const u = useMemo(makeCrowdU, []);
   const fu = useMemo(makeFxU, []);
   const spill = useRef(new THREE.Color(0.1, 0.2, 0.5)), spillT = useMemo(() => new THREE.Color(), []);
-  const ledMat = useMemo(() => new THREE.MeshBasicMaterial({ map: led.idle, color: new THREE.Color(1.5, 1.5, 1.5) }), [led]);
+  const chase = useMemo(() => ({ uChase: { value: 0 }, uT: fu.uTime }), [fu]);
+  const ledMat = useMemo(() => {
+    const m = new THREE.MeshBasicMaterial({ map: led.idle, color: new THREE.Color(1.5, 1.5, 1.5) });
+    // goal chase: a bright band running along the boards
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, chase);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uChase, uT;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= 1.0 + uChase * 2.2 * smoothstep(0.55, 1.0, 0.5 + 0.5 * sin(vMapUv.x * 1.6 - uT * 11.0));');
+    };
+    m.customProgramCacheKey = () => 'ledChase';
+    return m;
+  }, [led, chase]);
   const st = useRef({ tension: 0, target: 0, mode: 0 as number, modeT: 0, modeDur: 0 });
 
   // The crowd lives on layer 1 so the floor reflection (layer 0 only) skips thousands of people; the main camera sees both.
@@ -99,13 +111,13 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
       if (kind === 'goal' || kind === 'corner') {
         u.uJump.value.set(t, 3.2, kind === 'corner' ? 0.46 : 0.38, 0);
         s.mode = ledMode.goal; s.modeT = 0; s.modeDur = 3.4;
-        fu.uBurst.value.set(t, 3.4); gradePunch('goal', kind === 'corner' ? 0.8 : 1);
+        fu.uBurst.value.set(t, kind === 'corner' ? 5.0 : 3.6, kind === 'corner' ? 1.6 : 1.1); fu.uBeam.value.set(t, kind === 'corner' ? 5.0 : 3.8, fu.uBeam.value.z, fu.uBeam.value.w); gradePunch('goal', kind === 'corner' ? 0.8 : 1);
       } else if (kind === 'save') {
         u.uSave.value.set(t, 2.0, 0.2, Math.random() < 0.5 ? -1 : 1);
         s.mode = ledMode.save; s.modeT = 0; s.modeDur = 2.4;
-        fu.uBurst.value.set(t, 2.4); gradePunch('save');
+        fu.uBurst.value.set(t, 2.6, 0.8); fu.uBeam.value.set(fu.uBeam.value.x, fu.uBeam.value.y, t, 3.2); gradePunch('save');
       } else if (kind === 'tease' || kind === 'laugh') {
-        u.uJump.value.set(t, 1.8, 0.1, 0);
+        u.uJump.value.set(t, 1.8, 0.1, 0); fu.uBurst.value.set(t, 1.6, 0.35);
       } else u.uOoh.value.set(t, 1.5, 0.38); // miss / post / weak: "ooh"
     },
     setTension(v) { st.current.target = Math.min(1, Math.max(0, v)); },
@@ -118,7 +130,14 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
     const dt = FIXED_DT || Math.min(dtRaw, 0.1), s = st.current;
     clock.current += FIXED_DT || dtRaw; u.uTime.value = fu.uTime.value = clock.current;
     s.tension += (s.target - s.tension) * Math.min(1, dt * 2.2);
-    u.uTension.value = s.tension;
+    u.uTension.value = fu.uTension.value = s.tension;
+    // moment lighting: dim + spot pool while dragging (setTension >= ~0.5), strobe from the rigs on a goal
+    const dragT = Math.min(1, Math.max(0, (s.target - 0.4) / 0.3));
+    moment.dim += (dragT - moment.dim) * Math.min(1, dt * (dragT > moment.dim ? 3 : 2));
+    fu.uDim.value = moment.dim;
+    const tt = clock.current, gt = tt - fu.uBeam.value.x, gd = Math.min(1.3, fu.uBeam.value.y * 0.3);
+    moment.strobe = gt > 0 && gt < gd ? (gt * 9 % 1 < 0.5 ? 1 : 0) * (1 - gt / gd) : 0;
+    chase.uChase.value = gt > 0 && gt < fu.uBeam.value.y ? Math.min(1, gt * 6) * (1 - Math.max(0, gt - (fu.uBeam.value.y - 1.2)) / 1.2) : 0;
     // LED boards: scroll the idle strip; flash mode swaps the map and pulses
     if (s.mode) {
       s.modeT += dt;
@@ -146,6 +165,8 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
       <LedSpill colorRef={spill} />
       <ContactBlobs />
       <Flashes u={fu} count={cfg.flashes} />
+      <SpotPool u={fu} />
+      {cfg.beams > 0 && <Beams u={fu} count={cfg.beams} />}
       {cfg.flares && <RigFlares pos={RIG_POS} />}
       <Stands />
       <Crowd u={u} cfg={cfg} />

@@ -141,8 +141,8 @@ export class Director {
       case 'keeper': {
         // front three-quarter close-up of the keeper's face, arcing slowly round her while it pushes in
         const d = smoother(t / 2.2), a = s * (0.5 - 0.42 * d), r = 3.15 - 0.6 * d;
-        this.tPos.set(c.keeper.x + Math.sin(a) * r, 1.45 + 0.1 * d, c.keeper.z + Math.cos(a) * r);
-        this.tLook.set(c.keeper.x, c.head.y - 0.5, c.keeper.z);
+        this.tPos.set(c.keeper.x + Math.sin(a) * r, 1.6 + 0.1 * d, c.keeper.z + Math.cos(a) * r);
+        this.tLook.set(c.keeper.x, c.head.y - 0.62, c.keeper.z); // face in the upper third, clear of the result banner
         fov = 40; w = 2.2;
         break;
       }

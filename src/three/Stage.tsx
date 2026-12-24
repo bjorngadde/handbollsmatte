@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
+import { moment } from './arena/fx';
 import { qualityConfig, sampleFrame, useQuality } from './quality';
 
 /** Tone mapper: shared with <Effects/> (the composer tone-maps itself). ?tone=agx|neutral|aces for A/B in the lab. */
@@ -18,6 +19,7 @@ function Key({ size }: { size: number }) {
   const light = useRef<THREE.DirectionalLight>(null!);
   const target = useRef<THREE.Object3D>(null!);
   useEffect(() => { light.current.target = target.current; }, []);
+  useFrame(() => { light.current.intensity = 2.7 * (1 + 0.14 * moment.dim + 0.5 * moment.strobe); }); // the drag spotlight pushes the key up
   return (
     <>
       <object3D ref={target} position={[0, 0.9, 1.0]} />
@@ -33,6 +35,7 @@ function Key({ size }: { size: number }) {
 /** Lights, fog, environment, renderer settings and the auto-quality sampler. Rendered inside a <Canvas>. */
 export default function Stage() {
   const q = useQuality(), cfg = qualityConfig(q);
+  const hemi = useRef<THREE.HemisphereLight>(null!), rim = useRef<THREE.DirectionalLight>(null!);
   const gl = useThree((s) => s.gl), scene = useThree((s) => s.scene), setDpr = useThree((s) => s.setDpr);
 
   useEffect(() => {
@@ -45,6 +48,11 @@ export default function Stage() {
   // per-frame render stats (all passes) for budgeting: window.__stats = { calls, triangles }
   useFrame((_, dt) => {
     sampleFrame(dt);
+    // moment lighting: drag dims the house ~15%, goal strobe flashes it
+    const d = moment.dim, st = moment.strobe;
+    hemi.current.intensity = 0.85 * (1 - 0.18 * d) + 1.1 * st;
+    rim.current.intensity = 3.0 * (1 - 0.1 * d) + 3.0 * st;
+    scene.environmentIntensity = 0.7 * (1 - 0.2 * d) + 0.5 * st;
     const r = gl.info.render; (window as unknown as { __stats: unknown }).__stats = { calls: r.calls, triangles: r.triangles }; gl.info.reset();
   }, -1000);
 
@@ -52,10 +60,10 @@ export default function Stage() {
     <>
       <color attach="background" args={[HAZE]} />
       <fog attach="fog" args={[HAZE, 9, 48]} />
-      <hemisphereLight args={['#c4d8ff', '#26406b', 0.85]} />
+      <hemisphereLight ref={hemi} args={['#c4d8ff', '#26406b', 0.85]} />
       <Key size={cfg.shadowMap} />
       {/* strong cool rim from behind the goal, a warm low fill from the shooter's side */}
-      <directionalLight position={[-6, 5, -9]} intensity={3.0} color="#6fa4ff" />
+      <directionalLight ref={rim} position={[-6, 5, -9]} intensity={3.0} color="#6fa4ff" />
       <directionalLight position={[7, 4, -7]} intensity={1.5} color="#8bb6ff" />
       <directionalLight position={[-6, 2.5, 10]} intensity={0.55} color="#ffd8b4" />
       <Environment resolution={256} frames={1}>

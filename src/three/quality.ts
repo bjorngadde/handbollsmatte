@@ -38,13 +38,14 @@ export interface QualityConfig {
   flashes: number; // crowd camera-flash sprites
   flares: boolean; // lens flare on the ceiling rigs
   dof: boolean; // depth of field available for cut-aways
+  beams: number; // moving spot beams from the rigs (count, 0 = off)
   impostors: number; // share of seats filled by atlas billboards (when crowd.glb loads)
   people: { rows: number; halfWidth: number; fill: number } | null; // detailed low-poly spectators in the first rows behind the goal (needs crowd.glb)
 }
 const CONFIG: Record<Quality, QualityConfig> = {
-  high: { dprMax: 2, shadowMap: 2048, reflector: 512, reflectorBlur: [200, 60], crowd: 0.35, crowdArms: true, post: true, msaa: 4, bloom: true, ao: false, haze: true, floorTex: 4096, flashes: 320, flares: true, dof: true, impostors: 1.0, people: { rows: 5, halfWidth: 9, fill: 0.75 } },
-  medium: { dprMax: 1.5, shadowMap: 1536, reflector: 384, reflectorBlur: [140, 40], crowd: 0.3, crowdArms: true, post: true, msaa: 2, bloom: true, ao: false, haze: true, floorTex: 2048, flashes: 200, flares: false, dof: true, impostors: 0.8, people: { rows: 3, halfWidth: 8, fill: 0.7 } },
-  low: { dprMax: 1.25, shadowMap: 1024, reflector: 0, reflectorBlur: [0, 0], crowd: 0.2, crowdArms: false, post: false, msaa: 0, bloom: false, ao: false, haze: false, floorTex: 2048, flashes: 50, flares: false, dof: false, impostors: 0.3, people: null },
+  high: { dprMax: 2, shadowMap: 2048, reflector: 512, reflectorBlur: [200, 60], crowd: 0.35, crowdArms: true, post: true, msaa: 4, bloom: true, ao: false, haze: true, floorTex: 4096, flashes: 320, flares: true, dof: true, beams: 4, impostors: 1.0, people: { rows: 5, halfWidth: 9, fill: 0.75 } },
+  medium: { dprMax: 1.5, shadowMap: 1536, reflector: 384, reflectorBlur: [140, 40], crowd: 0.3, crowdArms: true, post: true, msaa: 2, bloom: true, ao: false, haze: true, floorTex: 2048, flashes: 200, flares: false, dof: true, beams: 3, impostors: 0.8, people: { rows: 3, halfWidth: 8, fill: 0.7 } },
+  low: { dprMax: 1.25, shadowMap: 1024, reflector: 0, reflectorBlur: [0, 0], crowd: 0.2, crowdArms: false, post: false, msaa: 0, bloom: false, ao: false, haze: false, floorTex: 2048, flashes: 90, flares: false, dof: false, beams: 0, impostors: 0.3, people: null },
 };
 // dev A/B for profiling: ?off=refl,shadow,post,bloom,flashes switches those features off in any tier
 const OFF = (new URLSearchParams(location.search).get('off') ?? '').split(',');

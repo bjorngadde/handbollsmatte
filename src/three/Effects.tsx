@@ -4,7 +4,7 @@ import { ToneMappingMode, Effect, ShaderPass } from 'postprocessing';
 import { ShaderMaterial, Uniform } from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
-import { getFocus, grade, tickGrade, useFocusOn } from './arena/fx';
+import { getFocus, grade, moment, tickGrade, useFocusOn } from './arena/fx';
 import { useQualityConfig } from './quality';
 import { TONE } from './Stage';
 
@@ -12,7 +12,7 @@ import { TONE } from './Stage';
  *  vignette, and a fine animated grain that doubles as dither against banding in the haze. */
 class FinishEffect extends Effect {
   constructor() {
-    super('Finish', `uniform float sat; uniform float vig; uniform float grain; uniform float time; uniform float warm; uniform float contrast;
+    super('Finish', `uniform float sat; uniform float vig; uniform float grain; uniform float time; uniform float warm; uniform float contrast; uniform float dim; uniform float flash;
       float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         vec3 c = clamp(inputColor.rgb, 0.0, 1.0);
@@ -23,13 +23,16 @@ class FinishEffect extends Effect {
         c = clamp((c - 0.4) * (1.0 + contrast) + 0.4, 0.0, 1.0) * vec3(1.0 + warm * 0.09, 1.0 + warm * 0.015, 1.0 - warm * 0.11);
         vec2 d = uv - 0.5; float v = smoothstep(0.85, 0.2, length(d * vec2(1.0, 1.15)));
         c *= mix(1.0 - vig, 1.0, v);
+        c *= 1.0 - dim * 0.3 * (1.0 - smoothstep(0.7, 0.15, length(d * vec2(1.0, 1.1)))); // drag: pull the eye to the centre / goal
+        c += flash * 0.1;
         c += (hash(gl_FragCoord.xy + fract(time) * 91.7) - 0.5) * grain;
         outputColor = vec4(c, inputColor.a);
-      }`, { uniforms: new Map<string, Uniform>([['sat', new Uniform(1.08)], ['vig', new Uniform(0.38)], ['grain', new Uniform(0.025)], ['time', new Uniform(0)], ['warm', new Uniform(0)], ['contrast', new Uniform(0)]]) });
+      }`, { uniforms: new Map<string, Uniform>([['sat', new Uniform(1.08)], ['vig', new Uniform(0.38)], ['grain', new Uniform(0.025)], ['time', new Uniform(0)], ['warm', new Uniform(0)], ['contrast', new Uniform(0)], ['dim', new Uniform(0)], ['flash', new Uniform(0)]]) });
   }
   update(_r: unknown, _i: unknown, dt: number) {
     this.uniforms.get('time')!.value += dt; tickGrade(dt);
     this.uniforms.get('warm')!.value = grade.warm; this.uniforms.get('contrast')!.value = grade.contrast;
+    this.uniforms.get('dim')!.value = moment.dim; this.uniforms.get('flash')!.value = moment.strobe;
   }
 }
 

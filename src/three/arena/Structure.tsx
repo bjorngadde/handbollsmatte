@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { moment } from './fx';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { standsGeometry, speckleTexture } from './layout';
@@ -26,11 +28,13 @@ export function Roof() {
     }
     return { deck: mergeGeometries([...beams, ...frames], false)!, panels: mergeGeometries(pans, false)! };
   }, []);
+  const pm = useRef<THREE.MeshBasicMaterial>(null!);
+  useFrame(() => { const k = moment.strobe * 40; pm.current.color.setRGB(7 + k, 7.4 + k, 8 + k); }); // goal strobe
   return (
     <>
       <mesh geometry={deck}><meshStandardMaterial color="#0c1424" roughness={0.8} metalness={0.5} /></mesh>
       <mesh rotation-x={Math.PI / 2} position={[0, 15, 18]}><planeGeometry args={[90, 90]} /><meshBasicMaterial color="#04070e" fog={false} /></mesh>
-      <mesh geometry={panels}><meshBasicMaterial color={[7, 7.4, 8] as unknown as THREE.ColorRepresentation} fog={false} /></mesh>
+      <mesh geometry={panels}><meshBasicMaterial ref={pm} color={[7, 7.4, 8] as unknown as THREE.ColorRepresentation} fog={false} /></mesh>
     </>
   );
 }

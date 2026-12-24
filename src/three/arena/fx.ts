@@ -30,6 +30,9 @@ export function tickGrade(dt: number) {
   grade.warm = grade.tw * e; grade.contrast = grade.tc * e;
 }
 
+/** Moment lighting, eased by <Arena/> and read by Stage / Effects / Roof: dim = penalty-moment dim while the player drags (0..1), strobe = goal strobe (0..1). */
+export const moment = { dim: 0, strobe: 0 };
+
 /** Where the soft contact shadow under the keeper sits (world x, z). The game loop may move it with the keeper root. */
 export const contactTarget = { x: 0, z: 0.55, active: true };
 
