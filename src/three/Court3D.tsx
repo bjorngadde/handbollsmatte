@@ -19,7 +19,8 @@ import { Shooter, type ShooterHandle } from './shooter/Shooter';
 import type { View } from './director';
 import Confetti, { type ConfettiApi } from './Confetti';
 import Overlay, { emptyOverlay, type OverlayState } from './game/Overlay';
-import { BANNER, pickLine } from './game/script';
+import { BANNER, READ_LINES, pickLine } from './game/script';
+import { readAfter } from './keeper/plan';
 import { createGameState, placeBall } from './game/state';
 import { updateMood } from './game/moods';
 import { presentResult } from './game/results';
@@ -117,7 +118,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     hint: showHint,
     devState: () => ({
       keeperX: +(keeper.current?.root(new THREE.Vector3()).x ?? 0).toFixed(2), time: g.time, phase: g.phase, pending: g.pending,
-      mood: g.mood, shot: g.director.shot, pos: g.sim.pos.toArray().map((v) => +v.toFixed(2)),
+      mood: g.mood, shot: g.director.shot, aim: g.aim?.toArray().map((v) => +v.toFixed(2)) ?? null, dragT: +g.dragT.toFixed(2), pos: g.sim.pos.toArray().map((v) => +v.toFixed(2)),
     }),
   });
 
@@ -144,6 +145,17 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     g.wasArmed = P.armed;
     if (g.phase === 'ready') { g.readyT += dt; if (g.readyT > 2.2) showHint(true); }
 
+    if (g.phase === 'drag') g.dragT += dt;
+    // a long aim lets the keeper read the shot (keeper/plan.ts): she says so, once per ball, so the player learns to shoot sooner
+    if (g.phase !== 'drag') g.readSaid = false;
+    else if (!g.readSaid && g.mood === 'idle' && readAfter(g.dragT) > 0.3) {
+      g.readSaid = true;
+      const id = Date.now(), text = READ_LINES[Math.floor(Math.random() * READ_LINES.length)];
+      g.readLine = { id, until: g.time + 2.2 };
+      setOv((o) => ({ ...o, line: { text, id } }));
+    }
+    if (g.readLine && g.time > g.readLine.until) { const id = g.readLine.id; g.readLine = null; setOv((o) => (o.line?.id === id ? { ...o, line: null } : o)); }
+
     updateMood(g, P, dt, {
       start: setMood,
       end: () => setOv((o) => ({ ...o, line: null })),
@@ -154,7 +166,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     // third person: the shooter winds up while the player drags, and carries the ball until the throw
     const sh = shooter.current;
     if (sh) {
-      if (g.phase === 'drag') { g.dragT += dt; g.pull = Math.min(1, g.dragT / WINDUP); }
+      if (g.phase === 'drag') g.pull = Math.min(1, g.dragT / WINDUP);
       sh.update(sdt, { phase: g.phase, drag: g.phase === 'drag' ? { pull: g.pull, aim: g.aim } : null, ball: g.sim.pos, time: g.time });
       if (g.phase === 'ready' || g.phase === 'drag' || g.phase === 'hidden') sh.hand(g.sim.pos);
     }

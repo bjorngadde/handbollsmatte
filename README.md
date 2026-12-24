@@ -41,7 +41,9 @@ publicerar `dist/` någon annanstans måste ta med `.glb`-filerna.
 - Tredjepersonsvy som standard: skytten Maja (`shooter/`) laddar upp medan man sveper och kastar; `?view=fp` ger förstapersonsvyn
 - `character/` delad figurmotor (GLB, skelett, ansikte, ögon, hår, dräkt) för målvakten Anna och skytten Maja; figurerna byggs i Blender (`tools/keeper`), publiken i `tools/crowd`
 - `physics.ts` bollens flykt (luftmotstånd, skruv, studs), stolpar, nät och domaren (`ShotJudge`); `flick.ts` svep → skott
-- `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör
+- `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör. Hon läser
+  skottet: siktar man länge (från ca 1 s) blir hon snabbare och träffsäkrare och kliver in i skottlinjen, och säger
+  till. Räddningsprocent per nivå och sikttid: `AIM=1.5 ANNA=1` med `keeper/reach.test.ts`
 - `Goal.tsx` + `net.ts` målet och nätet (tygsimulering), `Ball.tsx` bollen, `arena/` + `Arena.tsx` hallen och publiken
 - `Stage.tsx` ljus, `Effects.tsx` efterbehandling, `quality.ts` kvalitetsnivåer (`?q=low|medium|high`, sänks automatiskt om det går trögt)
 

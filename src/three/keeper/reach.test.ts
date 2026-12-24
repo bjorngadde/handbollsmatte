@@ -26,6 +26,18 @@ function trial(level: Level, x: number, y: number, speed: number, seed: number) 
   vel.set(dx / t, (y - pos.y + 0.5 * GRAVITY * t * t) / t, dz / t);
   const f: KeeperFrame = { level, goals: 0, mood: 'idle', ball: null, aim: null, time: 0 };
   for (let i = 0; i < 60; i++) { b.update(1 / 60, f); b.updateColliders(1 / 60); } // settle
+  // AIM=<s>: the player lines up for that long first (aiming at the target, so the keeper can read it)
+  const aimS = Number(process.env.AIM ?? 0);
+  if (aimS > 0) {
+    // like a finger: the aim starts low in front of the goal and travels to the target over the first 0.4 s
+    f.ball = { phase: 'drag', pos: pos.clone(), vel: new THREE.Vector3() }; f.aim = new THREE.Vector3();
+    for (let i = 0; i < aimS * 60; i++) {
+      const k = Math.min(1, i / 60 / 0.4); f.aim.set(x * k, 0.1 + (y - 0.1) * k, 0);
+      b.update(1 / 60, f); b.updateColliders(1 / 60);
+    }
+    f.aim = null;
+  }
+  f.ball = { phase: 'flying', pos, vel };
   b.shot(predict(pos, vel));
   const cp = new THREE.Vector3(), ab = new THREE.Vector3(), ap = new THREE.Vector3(), cl = new THREE.Vector3();
   const dt = 1 / 240;

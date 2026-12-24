@@ -4,7 +4,7 @@ import { KEEPER_HOME } from '../constants';
 import type { FaceParams } from '../character/face';
 import { CH, N_CH, READY, SPRING, type Pose } from './poses';
 import { D, D0, type Skeleton } from './skeleton';
-import { LEVEL, planSave, rampG, skillBoost, G, type Plan } from './plan';
+import { LEVEL, planSave, rampG, readAfter, skillBoost, withRead, G, type Plan } from './plan';
 import { clamp, easeOut, lerp, mulberry, smooth, springStep } from './math';
 import { moodPose, newExtra, resetExtra } from './moods';
 import { annaMood, VARIANTS } from './moodsAnna';
@@ -81,6 +81,8 @@ export class KeeperBrain {
   moodVar = 0; moodBig = false; lockVar = false; lastVar: Record<string, number> = {};
   capturedMood: Mood = 'idle';
   exactRead = false; // Keeper lab only. Keep the reaction delay and physical limits.
+  watchT = 0; // s she has watched the shooter line up this ball
+  read = 0; // 0..1: how well she has read the coming shot (see readAfter)
 
   constructor(readonly sk: Skeleton, seed = 7, readonly style: 'cartoon' | 'anna' = 'cartoon') {
     this.rng = mulberry(seed); this.rng2 = mulberry(seed * 7919 + 13);
@@ -116,7 +118,12 @@ export class KeeperBrain {
   update(dt: number, f: KeeperFrame) {
     dt = Math.min(Math.max(dt, 1e-4), 1 / 20); this.bindDims();
     this.t += dt;
-    const lp = LEVEL[f.level], boost = skillBoost(f.goals); this.level = f.level; this.ballPhase = f.ball?.phase ?? 'hidden';
+    this.level = f.level; this.ballPhase = f.ball?.phase ?? 'hidden';
+    // watching the shooter aim builds her read; a new ball (or a put-down drag) starts over, a shot in flight keeps it
+    if (this.ballPhase === 'drag') this.watchT += dt;
+    else if (this.ballPhase === 'hidden' || this.ballPhase === 'ready') this.watchT = 0;
+    if (this.ballPhase !== 'flying' && this.ballPhase !== 'done') this.read = readAfter(this.watchT) * LEVEL[f.level].readK;
+    const lp = withRead(LEVEL[f.level], this.read), boost = skillBoost(f.goals);
     resetExtra(this.ex); this.add.fill(0);
     for (let i = 0; i < N_CH; i++) this.goal[i] = READY[i];
 

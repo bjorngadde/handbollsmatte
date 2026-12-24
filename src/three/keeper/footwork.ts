@@ -16,7 +16,8 @@ const _a = new THREE.Vector3(), _m = new THREE.Matrix4();
 export function lateral(b: KeeperBrain, dt: number, f: KeeperFrame, vmax: number) {
   const lvl = f.level;
   if (f.aim) {
-    b.tx = clamp(f.aim.x * 0.5, -0.9, 0.9) * (lvl === 'latt' ? 0.7 : 1);
+    // the better she reads the shooter, the further she steps into the line of the shot
+    b.tx = clamp(f.aim.x * (0.1 + 0.7 * b.read), -1.0, 1.0);
     if (lvl === 'svar' && b.t > b.feintUntil + 0.8 && b.rng() < dt * 0.5) { b.feintUntil = b.t + 0.55; b.feintDir = b.rng() < 0.5 ? -1 : 1; b.tx += b.feintDir * 0.3; }
   } else if (b.t > b.nextWander) {
     b.tx = clamp((b.rng() - 0.5) * 0.9, -0.45, 0.45); b.nextWander = b.t + 1.3 + b.rng() * 1.6;

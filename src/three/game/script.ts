@@ -24,3 +24,6 @@ export const BANNER: Record<ShotResult, [string, string]> = {
 
 // seconds (real time) each result stays on screen before the next question
 export const HOLD: Record<ShotResult, number> = { goal: 2.1, corner: 2.4, save: 1.7, post: 1.4, miss: 1.2, weak: 1.1 };
+
+// said when a long aim lets the keeper read the shot (see readAfter in keeper/plan.ts)
+export const READ_LINES = ['Jag ser vart du siktar!', 'Jag vet vart den ska!', 'Skjut nu då!', 'Jag läser dig!'];

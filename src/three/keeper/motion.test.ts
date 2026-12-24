@@ -8,7 +8,7 @@ register('data:text/javascript,' + encodeURIComponent(`
 export async function resolve(s, c, next) {
   try { return await next(s, c); } catch (e) { if (s.startsWith('.')) return next(s + '.ts', c); throw e; }
 }`));
-const { LEVEL, planSave } = await import('./plan.ts');
+const { LEVEL, planSave, readAfter, withRead, READ_START, READ_FULL } = await import('./plan.ts');
 const { blockHand, blockFoot } = await import('./saves.ts');
 const { KeeperLimits } = await import('./limits.ts');
 const { lookTarget } = await import('./look.ts');
@@ -121,4 +121,15 @@ test('joint speed limits use elapsed time and reset cleanly between replays', ()
     limits.apply(1 / fps);
     assert.ok(q.equals(identity));
   }
+});
+
+test('a long aim lets the keeper read the shot: nothing at first, then quicker and sharper, never worse', () => {
+  assert.equal(readAfter(0), 0); assert.equal(readAfter(READ_START), 0); assert.equal(readAfter(READ_FULL + 1), 1);
+  let prev = 0; for (let t = 0; t <= READ_FULL + 0.5; t += 0.1) { const r = readAfter(t); assert.ok(r >= prev - 1e-9); prev = r; }
+  for (const lvl of Object.values(LEVEL)) {
+    assert.deepEqual(withRead(lvl, 0), lvl);
+    const r = withRead(lvl, 1);
+    assert.ok(r.react < lvl.react && r.err < lvl.err && r.wrong <= lvl.wrong && r.flinch <= lvl.flinch && r.reach >= lvl.reach);
+  }
+  assert.ok(LEVEL.latt.readK < LEVEL.medel.readK && LEVEL.medel.readK <= LEVEL.svar.readK); // easy keeps more corners open
 });

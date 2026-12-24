@@ -12,14 +12,25 @@ export interface LevelParams {
   err: number; // sigma (m) of his read of where the ball will arrive
   wrong: number; // chance he first leans the wrong way on a clearly one-sided shot, then corrects late
   flinch: number; // chance of a comedic flinch on a shot near his body
+  readK: number; // how much a long aim lets him read the shot (0..1): easy keeps the corners open even then
 }
 export const LEVEL: Record<Level, LevelParams> = {
-  latt: { react: 0.3, shuffle: 1.7, dive: 0.8, jump: 3.0, reach: 0.2, err: 0.75, wrong: 0.25, flinch: 0.3 },
-  medel: { react: 0.23, shuffle: 2.3, dive: 2.0, jump: 3.5, reach: 0.5, err: 0.52, wrong: 0.15, flinch: 0.1 },
-  svar: { react: 0.18, shuffle: 3.0, dive: 1.8, jump: 4.0, reach: 0.5, err: 0.3, wrong: 0.07, flinch: 0 },
+  latt: { react: 0.27, shuffle: 1.7, dive: 1.0, jump: 3.0, reach: 0.35, err: 0.6, wrong: 0.18, flinch: 0.12, readK: 0.45 },
+  medel: { react: 0.21, shuffle: 2.3, dive: 2.0, jump: 3.5, reach: 0.5, err: 0.42, wrong: 0.12, flinch: 0.04, readK: 0.6 },
+  svar: { react: 0.17, shuffle: 3.0, dive: 1.8, jump: 4.0, reach: 0.5, err: 0.25, wrong: 0.05, flinch: 0, readK: 0.75 },
 };
 /** he gets a touch better with each goal (capped at 10) */
 export const skillBoost = (goals: number) => Math.min(10, Math.max(0, goals)) / 10;
+
+/** Reading the shooter: the longer the player lines up a shot, the better she predicts it, like a real keeper
+ *  watching the thrower's arm and body. Nothing for the first READ_START s of aiming, fully read after READ_FULL s. */
+export const READ_START = 0.9, READ_FULL = 3.0;
+export const readAfter = (seconds: number) => { const k = clamp((seconds - READ_START) / (READ_FULL - READ_START), 0, 1); return k * k * (3 - 2 * k); };
+/** Skill once she has (partly) read the shot: quicker, a sharper read, no wrong-way lean or flinch, a bit more stretch. */
+export const withRead = (lp: LevelParams, read: number): LevelParams => read <= 0 ? lp : {
+  ...lp, react: lp.react * (1 - 0.35 * read), err: lp.err * (1 - 0.65 * read), wrong: lp.wrong * (1 - read),
+  flinch: lp.flinch * (1 - read), reach: lp.reach + 0.2 * read, dive: lp.dive * (1 + 0.25 * read),
+};
 
 export type SaveType = 'flinch' | 'high' | 'sideHigh' | 'mid' | 'lowSide' | 'lowMid' | 'star';
 export interface Plan {

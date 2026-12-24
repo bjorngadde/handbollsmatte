@@ -36,6 +36,8 @@ export function createGameState(taunt: number, activity: number, view: View) {
     director: new Director(view),
     pull: 0, // third person: how far the shooter has wound up (0..1)
     dragT: 0,
+    readLine: null as null | { id: number; until: number }, // the read line on screen, cleared on game time
+    readSaid: false, // the keeper has told the player she is reading this aim
     tmp: { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3() },
   };
 }
