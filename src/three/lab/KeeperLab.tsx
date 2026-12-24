@@ -118,7 +118,7 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
   const reset = () => { api.current!.reset(); if (sim.variant !== null) { const br = api.current!.brain(); br.lockVar = true; br.moodVar = sim.variant; br.moodBig = sim.big; } sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; };
   const step = (dt: number) => {
     sim.t += dt;
-    if (sim.mood !== 'idle' && sim.moodUntil > 0 && sim.t > sim.moodUntil) { sim.mood = 'idle'; sim.moodUntil = 0; }
+    if (sim.mood !== 'idle' && sim.moodUntil > 0 && sim.t > sim.moodUntil) { sim.mood = 'idle'; sim.moodUntil = 0; if (sim.result === 'save') sim.result = 'saved'; }
     ballStep(dt, api.current!);
     api.current!.update(dt, frameFor());
   };
@@ -199,6 +199,19 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
         }
         sim.autoMood = true; reset(); return [`saves ${saves}/${n}`, ...out];
       },
+      /** dev: x / stage of the keeper while the aim moves */
+      shuffleTrace: () => { sim.autoMood = false; sim.paused = true; reset(); const out: string[] = []; for (let i = 0; i < 7 * 60; i++) { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; step(1 / 60); if (i % 12 === 0) out.push(`${t.toFixed(1)} x=${A().brain().x.toFixed(2)} tx=${A().brain().tx.toFixed(2)} ${A().clipDir()?.stageName}`); } sim.aim = null; sim.autoMood = true; reset(); return out; },
+      /** dev: what is left of a reaction N seconds after a save / goal, over several seeds (arm channels vs the ready stance) */
+      afterCheck: async (x: number, y: number, seeds = 12) => {
+        const P = await import('../keeper/poses'); const out: string[] = []; sim.paused = true;
+        for (let sd = 1; sd <= seeds; sd++) {
+          A().reset(sd); sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false; sim.autoMood = true;
+          for (let k = 0; k < 40; k++) step(1 / 60); fire(x, y, 12, A()); const row: string[] = [];
+          let seen = false; for (let k = 0; k < 60 * 12; k++) { step(1 / 60); if (sim.mood !== 'idle') seen = true; else if (seen) sim.autoMood = false; if (k % 30 === 29 && k > 60) { const b = A().brain(), L = A().clips()!; let e = 0; for (let j = 13; j < 25; j++) e += Math.abs(b.out[j] - P.READY[j]); row.push(`${e.toFixed(1)}${L.cur ? '*' + L.cur.name.slice(0, 6) : ''}${b.moodCur !== 'idle' ? '!' + b.moodCur : ''}${b.fid.k >= 0 ? 'f' + b.fid.k : ''}`); } }
+          out.push(`seed ${sd} (${sim.result}) ` + row.join(' '));
+        }
+        sim.autoMood = true; reset(); return out;
+      },
       /** dev: save grid (rows y, columns x), 3 seeds each: digits = saves; plus the clip chosen */
       grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2], seeds = 3) => {
         sim.autoMood = false; sim.paused = true; sim.level = level; setFx({ clips: clipsOn }); const rows: string[] = [];
@@ -224,14 +237,15 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       metrics: (names?: string[]) => {
         const SC: Record<string, [Ev, number]> = {
           save1: [{ kind: 'shot', x: 0.15, y: 1.3, speed: 12 }, 3.4], save2: [{ kind: 'shot', x: 0, y: 0.3, speed: 12 }, 3.4], save3: [{ kind: 'shot', x: -0.8, y: 1.0, speed: 12 }, 3.4], save4: [{ kind: 'shot', x: 1.3, y: 1.9, speed: 12 }, 3.4],
-          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], diveLow: [{ kind: 'shot', x: 1.3, y: 0.3, speed: 12 }, 6.5], diveHi: [{ kind: 'shot', x: -1.4, y: 1.6, speed: 12 }, 6.5], diveLowL: [{ kind: 'shot', x: -1.3, y: 0.25, speed: 12 }, 6.5], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8],
+          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], diveLow: [{ kind: 'shot', x: 1.3, y: 0.3, speed: 12 }, 6.5], diveHi: [{ kind: 'shot', x: -1.4, y: 1.6, speed: 12 }, 6.5], diveLowL: [{ kind: 'shot', x: -1.3, y: 0.25, speed: 12 }, 6.5], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8], shuffle: [null, 7],
         };
         const out: Record<string, MetricRun> = {}; sim.autoMood = false; sim.paused = true;
         for (const n of names ?? Object.keys(SC)) {
           const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain(), 50, (i) => !!A().clips()?.footLocked(i), () => !!A().clips()?.cur);
           reset(); for (let i = 0; i < 60; i++) { step(1 / 60); m.sample(1 / 60, false); } // settle (not measured)
           m.reset(); sim.ev = ev; if (ev?.kind === 'mood') sim.mood = ev.m; if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
-          for (let i = 0; i < Math.round(T * 60); i++) { step(1 / 60); m.sample(1 / 60, true); }
+          for (let i = 0; i < Math.round(T * 60); i++) { if (n === 'shuffle') { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; } step(1 / 60); m.sample(1 / 60, true); }
+          sim.aim = null;
           out[n] = m.result();
         }
         sim.autoMood = true; reset();

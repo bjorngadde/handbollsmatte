@@ -16,7 +16,7 @@ import type { CharacterRig } from './rig';
  * (feet that are planted in the clip stay put in the world while the root moves).
  */
 
-export type ClipCategory = 'land' | 'getup' | 'idle' | 'react' | 'save' | 'celebrate' | 'fall' | 'step';
+export type ClipCategory = 'throw' | 'land' | 'getup' | 'idle' | 'react' | 'save' | 'celebrate' | 'fall' | 'step';
 export interface ClipInfo { reach?: [number, number, number]; category: ClipCategory; side: 'l' | 'r' | 'c'; frames: number; fps: number; contact?: number; loop: boolean; rootMotion: boolean; source: string }
 export type Manifest = Record<string, ClipInfo>;
 export type Group = 'pelvis' | 'spine' | 'head' | 'armL' | 'armR' | 'legL' | 'legR';
@@ -62,6 +62,8 @@ export class Clip {
   yawStart = 0; yawEnd = 0;
   /** first time (s) the pelvis is above `riseH` of the standing height after starting low (get-ups), else 0 */
   riseT = 0;
+  /** frame (and hand: 0 = left, 1 = right) of the peak hand speed: the release of a throw */
+  peakFrame = 0; peakHand = 1;
   /** how the body lies at the first / last frame, pelvis height there (m), and the pelvis' world travel (x = her left, z = forward) from frame 0 to the contact frame / the end */
   /** world hand positions at the contact frame (x = her left, relative to the pelvis at frame 0 in x / z; y absolute): left, right */
   handC = [V3(), V3()];
@@ -140,7 +142,7 @@ export class ClipLibrary {
     const R = this.rest, N = R.names.length, nb = c.bones.length, slot = new Int16Array(N).fill(-1); c.bones.forEach((b, j) => { slot[R.idx.get(b)!] = j; });
     const W = R.names.map(Q), P = R.names.map(V3), tmp = Q(), ft = [R.idx.get('foot_l')!, R.idx.get('foot_r')!], pel = R.idx.get('pelvis')!;
     const ankle0 = (() => { const w = R.names.map(V3); for (let i = 0; i < N; i++) { w[i].copy(R.p[i]); if (R.parent[i] >= 0) w[i].applyQuaternion(R.wq[R.parent[i]]).add(w[R.parent[i]]); else w[i].set(0, 0, 0); } return w[ft[0]].y; })();
-    const h = new Float32Array(c.n * 2), x = new Float32Array(c.n * 4), pelY = new Float32Array(c.n); let px0 = 0, pz0 = 0;
+    const h = new Float32Array(c.n * 2), x = new Float32Array(c.n * 4), pelY = new Float32Array(c.n); let px0 = 0, pz0 = 0; const hl = R.idx.get('hand_l')!, hr = R.idx.get('hand_r')!, hp = new Float32Array(c.n * 6);
     for (let f = 0; f < c.n; f++) {
       for (let i = 0; i < N; i++) {
         const s = slot[i]; const l = s >= 0 ? tmp.fromArray(c.q, (f * nb + s) * 4) : R.q[i];
@@ -156,6 +158,7 @@ export class ClipLibrary {
         const yaw = Math.atan2(fwd.x, fwd.z); if (f === 0) c.yawStart = yaw; else c.yawEnd = yaw;
       }
       c.riseT = c.riseT || 0; pelY[f] = P[pel].y;
+      hp[f * 6] = P[hl].x; hp[f * 6 + 1] = P[hl].y; hp[f * 6 + 2] = P[hl].z; hp[f * 6 + 3] = P[hr].x; hp[f * 6 + 4] = P[hr].y; hp[f * 6 + 5] = P[hr].z;
       if (f === 0) { px0 = P[pel].x; pz0 = P[pel].z; }
       if (f === c.info.contact) { c.dContact.x = P[pel].x - px0; c.dContact.z = P[pel].z - pz0; ['hand_l', 'hand_r'].forEach((n, k) => { c.handC[k].copy(P[R.idx.get(n)!]); c.handC[k].x -= px0; c.handC[k].z -= pz0; }); }
       if (f === 0 || f === c.n - 1) {
@@ -179,6 +182,8 @@ export class ClipLibrary {
       f = e;
     }
     c.plant = raw;
+    { let best = 0; for (let f = 1; f < c.n; f++) for (let k = 0; k < 2; k++) { const v = Math.hypot(hp[f * 6 + k * 3] - hp[(f - 1) * 6 + k * 3], hp[f * 6 + k * 3 + 1] - hp[(f - 1) * 6 + k * 3 + 1], hp[f * 6 + k * 3 + 2] - hp[(f - 1) * 6 + k * 3 + 2]) * c.info.fps; if (v > best) { best = v; c.peakFrame = f; c.peakHand = k; } }
+      if (c.info.category === 'throw' && c.info.contact === undefined) c.info.contact = c.peakFrame; }
     const top = pelY[c.n - 1]; c.riseT = 0; if (pelY[0] < top * 0.5) for (let f = 0; f < c.n; f++) if (pelY[f] > top * 0.75) { c.riseT = f / c.info.fps; break; }
   }
 
@@ -206,9 +211,23 @@ export class ClipLibrary {
         for (let b = 0; b < nb; b++) { const it = ip[b]; if (it) { it.evaluate(t); qq.fromArray(it.resultBuffer as ArrayLike<number> as number[]); } else qq.copy(rest.q[rest.idx.get(bones[b])!]); qq.normalize().toArray(q, (f * nb + b) * 4); }
         if (ipp) { ipp.evaluate(t); pos.set(ipp.resultBuffer as ArrayLike<number> as number[], f * 3); } else pos.set([pr.x, pr.y, pr.z], f * 3);
       }
+      despike(q, n, nb);
       const c = new Clip(a.name, { ...info, frames: n, fps }, bones, n, q, pos); lib.analyse(c); lib.clips.set(a.name, c);
     }
     return lib;
+  }
+}
+
+/** Some captured joints flip by ~3 rad for a couple of frames and come back (twist glitches in the source): bridge those runs with a slerp */
+function despike(q: Float32Array, n: number, nb: number) {
+  const a = Q(), b = Q(), m = Q(), ang = (x: THREE.Quaternion, y: THREE.Quaternion) => 2 * Math.acos(Math.min(1, Math.abs(x.dot(y))));
+  for (let j = 0; j < nb; j++) for (let f = 1; f < n - 1; f++) {
+    a.fromArray(q, ((f - 1) * nb + j) * 4); b.fromArray(q, (f * nb + j) * 4);
+    if (ang(a, b) < 0.8) continue;
+    for (let k = 1; k <= 4 && f + k < n; k++) {
+      m.fromArray(q, ((f + k) * nb + j) * 4);
+      if (ang(a, m) < 0.5 + 0.25 * k) { for (let g = f; g < f + k; g++) { b.copy(a).slerp(m, (g - f + 1) / (k + 1)).toArray(q, (g * nb + j) * 4); } f += k; break; }
+    }
   }
 }
 
@@ -351,8 +370,14 @@ export class ClipLayer {
     this.lock.forEach((l) => { l.on = false; });
     return c;
   }
+  /** scrub: hold the clip at time t (rate 0 clips) */
+  seek(t: number) { this.ct = t; }
+  /** let a held / scrubbed clip run again */
+  resume(rate: number, o: Partial<PlayOpts> = {}) { this.rate = rate; this.opts = { ...this.opts, hold: false, ...o }; this.ended = false; this.fadeRate = 0; }
   /** drop the clip at once (resets) */
   clear() { this.cur = null; this.fadeRate = 0; GROUPS.forEach((g) => { this.wc[g] = 0; this.wt[g] = 0; }); this.lock.forEach((l) => { l.on = false; l.w = 0; }); this.floorLift = 0; }
+  /** a stop() fade is under way */
+  get fading() { return this.fadeRate > 0 && GROUPS.every((g) => this.wt[g] === 0); }
   footLocked(i: number) { return this.lock[i].w > 0.5; }
   /** fade everything back to the procedural pose */
   stop(fade = 0.25) { GROUPS.forEach((g) => { this.wt[g] = 0; }); this.fadeRate = 3 / Math.max(0.02, fade); this.cur && (this.opts = { ...this.opts, hold: true }); }

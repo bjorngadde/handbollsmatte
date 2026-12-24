@@ -54,9 +54,9 @@ export const Shooter = forwardRef<ShooterHandle, { kit?: Kit }>(function Shooter
     update(dt: number, f: ShooterFrame) {
       if (!body || !br.current) return; const b = br.current, rig = body.rig;
       b.tick(dt, f);
-      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
+      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); dir?.calibrate(b.handPoint(tmp)); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
     },
-    hand: (out: THREE.Vector3) => (body && br.current ? br.current.ballPoint(out) : out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1)),
+    hand: (out: THREE.Vector3) => { if (!(body && br.current)) return out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1); br.current.ballPoint(out); dir?.attach(out); return out; },
     throw: (shot) => br.current?.release(shot),
     outcome: (r) => br.current?.result_(r),
     root: (out: THREE.Vector3) => out.copy(SHOOTER_SPOT),

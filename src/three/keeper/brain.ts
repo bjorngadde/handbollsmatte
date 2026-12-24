@@ -73,7 +73,7 @@ export class KeeperBrain {
   readonly prevMid: THREE.Vector3[] = [];
 
   /** a captured landing / get-up clip owns the body: the brain waits in 'land' (see clipdir.ts) */
-  clipBusy = false; level: keyof typeof LEVEL = 'medel';
+  clipBusy = false; /** side steps come from captured clips: the procedural lateral glide is off */ stepMode = false; level: keyof typeof LEVEL = 'medel'; ballPhase: string = 'hidden';
   moodVar = 0; moodBig = false; lockVar = false; lastVar: Record<string, number> = {};
 
   constructor(readonly sk: Skeleton, seed = 7, readonly style: 'cartoon' | 'anna' = 'cartoon') {
@@ -104,7 +104,7 @@ export class KeeperBrain {
   update(dt: number, f: KeeperFrame) {
     dt = Math.min(Math.max(dt, 1e-4), 1 / 20); this.bindDims();
     this.t += dt;
-    const lp = LEVEL[f.level], boost = skillBoost(f.goals); this.level = f.level;
+    const lp = LEVEL[f.level], boost = skillBoost(f.goals); this.level = f.level; this.ballPhase = f.ball?.phase ?? 'hidden';
     resetExtra(this.ex); this.add.fill(0);
     for (let i = 0; i < N_CH; i++) this.goal[i] = READY[i];
 
@@ -220,6 +220,12 @@ export class KeeperBrain {
     this.phase = 'ready'; this.tx = 0; this.nextWander = this.t + 0.6;
     for (let i = 0; i < 2; i++) this.footW[i].copy(feet[i]);
     this.plantGoal = 1; this.plantW.x = 1; plantFeet(this);
+  }
+  /** a captured step / clip ended: planted feet where the clip left them, the root where the clip's pelvis is (pose channels stay) */
+  replant(x: number, z: number, feet: THREE.Vector3[]) {
+    this.x = x; this.z = z; this.vx = 0;
+    for (let i = 0; i < 2; i++) this.footW[i].copy(feet[i]);
+    plantFeet(this);
   }
   land() {
     const vin = Math.abs(this.vy);

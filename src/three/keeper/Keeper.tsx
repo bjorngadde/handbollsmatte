@@ -79,7 +79,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
     clips: () => layer, clipDir: () => dir,
   }), [sk, rig, mode, phys, layer]);
 
-  if (import.meta.env.DEV) (window as unknown as { __keeperBrain?: () => KeeperBrain }).__keeperBrain = () => brain.current;
+  if (import.meta.env.DEV) { const w = window as unknown as { __keeperBrain?: () => KeeperBrain; __keeperLayer?: () => ClipLayer | null; __keeperDir?: () => KeeperClips | null }; w.__keeperBrain = () => brain.current; w.__keeperLayer = () => layer; w.__keeperDir = () => dir; (w as unknown as { __keeperPhys?: () => unknown }).__keeperPhys = () => phys; }
   return (
     <>
       <primitive object={sk.root} />
