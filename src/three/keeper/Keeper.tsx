@@ -7,12 +7,14 @@ import { buildSkeleton, setProfile } from './skeleton';
 import { buildVisuals, type Visuals } from './visuals';
 import { KeeperBrain } from './brain';
 import { CH } from './poses';
+import { FX } from './fx';
 import { useQuality } from '../quality';
-import { loadAnna } from './annaLoad';
-import { AnnaRig, annaDims } from './annaRig';
+import { loadAnna, annaDims, ANNA_SCALE } from './anna';
+import { CharacterRig } from '../character/rig';
+import { fitColliders } from './colliders';
 
 /** KeeperApi plus lab/debug extras. */
-export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): AnnaRig | null; }
+export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): CharacterRig | null; }
 export type Character = 'anna' | 'cartoon';
 
 const urlChar = (): Character | null => { try { const c = new URLSearchParams(location.search).get('char'); return c === 'cartoon' || c === 'anna' ? c : null; } catch { return null; } };
@@ -39,7 +41,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   if (lastBody.current !== body) { lastBody.current = body; brain.current = body.brain; }
   const sk = body.sk;
 
-  const rig = useMemo(() => (mode === 'anna' ? new AnnaRig(gltf!.scene, sk, kitRef.current) : null), [mode, gltf, sk]);
+  const rig = useMemo(() => (mode === 'anna' ? new CharacterRig(gltf!.scene, sk, kitRef.current, ANNA_SCALE) : null), [mode, gltf, sk]);
   useEffect(() => () => rig?.dispose(), [rig]);
   const vis = useRef<Visuals | null>(null);
   useLayoutEffect(() => {
@@ -52,7 +54,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   useImperativeHandle(ref, () => ({
     update(dt: number, f: KeeperFrame) {
       const b = brain.current; b.update(dt, f);
-      if (rig) { rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); rig.fitColliders(b.caps, b.prevMid, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
+      if (rig) { rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
       else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
     },
     colliders: () => brain.current.caps,

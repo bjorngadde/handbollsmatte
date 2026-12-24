@@ -1,4 +1,4 @@
-import { FACE_KEYS } from './visuals';
+import { FACE_KEYS } from '../character/face';
 
 /*
  * A pose is a flat number[] of "channels". Hand/foot targets are in the pelvis frame (so they follow rolls and bends of the body); root = floor point under the pelvis,

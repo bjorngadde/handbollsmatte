@@ -1,7 +1,7 @@
 import type { Mood } from '../types';
 import { CH, FACE_IDX, type Pose } from './poses';
 import { put, type Extra } from './moods';
-import type { FACE_KEYS } from './visuals';
+import type { FACE_KEYS } from '../character/face';
 
 /*
  * Mood scripts for the realistic keeper (Anna): the gestures real elite keepers make. Same Mood keys as the cartoon,

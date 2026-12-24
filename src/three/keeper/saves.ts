@@ -1,6 +1,9 @@
+import type * as THREE from 'three';
 import { CH, READY, mirror, type Pose } from './poses';
+import { D } from './skeleton';
 import { put } from './moods';
 import type { Plan } from './plan';
+import { recoverPose, staged } from './recover';
 import { clamp, lerp, smooth } from './math';
 
 export type SavePhase = 'crouch' | 'air' | 'land' | 'recover';
@@ -48,7 +51,8 @@ export function savePose(plan: Plan, phase: SavePhase, tl: number, g: Pose) {
     if (sl) put(p, { pel: [0.1, 0.2, 0], pelR: [0, 0, -1.3], tor: [0.12, 0, 0.2], head: [-0.1, 0, 0.7], hp1: [0.2, 1.0, 0.25], hp0: [-0.2, 0.6, 0.35], hl0: [-0.8, 0, -0.5], hl1: [0.8, 0, -0.5], hq1: [0, 0, 1], fp0: [-0.15, -0.8, -0.2], fp1: [0.15, -0.8, -0.35], kp0: [-0.1, 0, 1], kp1: [0.1, 0, 1] }, { ...strain, lidL: 0.6, lidR: 0.6, open: 0.3 });
     else if (split) put(p, { pel: [0.05, 0.27, 0], pelR: [0.1, 0, lat ? -0.3 : -0.1], tor: [0.4, 0, 0.1], head: [-0.2, 0, 0.1], hp1: [0.5, -0.05, 0.4], hp0: [-0.35, 0.3, 0.35], fp1: [0.8, -0.2, 0.1], fp0: [-0.22, -0.17, -0.34], fr1: [0, 1.3, 0.4], fr0: [-0.4, -0.5, 0], kp1: [0.2, 0.3, 1], kp0: [-0.4, 0, 1] }, { ...strain, lidL: 0.7, lidR: 0.7, open: 0.3 });
     else put(p, { pel: [0, 0.68, -0.03], pelR: [0.12, 0, 0], tor: [0.4, 0, 0], head: [-0.3, 0, 0], hp0: [-0.45, 0.25, 0.3], hp1: [0.45, 0.25, 0.3], hl0: [-0.6, -0.5, -0.4], hl1: [0.6, -0.5, -0.4], fp0: [-0.3, -0.62, 0.1], fp1: [0.3, -0.62, 0.1] }, strain);
-    if (phase === 'recover') {
+    if (phase === 'recover' && staged(plan)) recoverPose(tl, p);
+    else if (phase === 'recover') {
       const u = smooth(tl / 0.6);
       const base = READY;
       for (let i = 0; i < p.length; i++) p[i] = lerp(p[i], base[i], u);
@@ -56,4 +60,21 @@ export function savePose(plan: Plan, phase: SavePhase, tl: number, g: Pose) {
   }
   if (plan.side < 0) { const m = mirror(p); for (let i = 0; i < g.length; i++) g[i] = m[i]; } else for (let i = 0; i < g.length; i++) g[i] = p[i];
   void CH;
+}
+
+/** Which world point should hand `i` reach for in this save (false = not a contact hand). */
+export function contactHand(pl: Plan, i: number, out: THREE.Vector3): boolean {
+  const near = (pl.side > 0 ? 1 : 0) === i, P = pl.P, sg = i ? 1 : -1;
+  switch (pl.type) {
+    case 'high': out.set(P.x + sg * 0.12, P.y + 0.02, P.z); return true;
+    case 'mid': out.set(P.x + sg * 0.2, P.y, P.z); return true;
+    case 'lowMid': out.set(P.x + sg * 0.16, Math.max(P.y, 0.08), P.z); return true;
+    case 'sideHigh': if (near) { out.copy(P); return true; } return false;
+    case 'lowSide': if (near) { out.set(P.x, Math.max(P.y + 0.08, 0.1), P.z); return true; } return false;
+    default: return false;
+  }
+}
+export function contactFoot(pl: Plan, i: number, out: THREE.Vector3): boolean {
+  if (pl.type !== 'lowSide' || (pl.side > 0 ? 1 : 0) !== i) return false;
+  out.set(pl.P.x - pl.side * 0.1, Math.max(D.ankle, pl.P.y - 0.02), pl.P.z - 0.05); return true;
 }

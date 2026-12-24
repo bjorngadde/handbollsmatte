@@ -4,17 +4,8 @@ import type { Kit } from '../../keepers';
 import { D, type Skeleton } from './skeleton';
 import { Q, at, ellipsoid, scaleGeo, hairGeo, headGeo, limbGeo, merge, mouthPatchGeo, profileGeo, taper } from './geo';
 
-/** Face parameters (all springed by the animation system). */
-export interface FaceParams {
-  lidL: number; lidR: number; // upper lid openness 0 closed .. 1 wide
-  squint: number; // lower lid raise 0..1
-  browL: number; browR: number; // -1 low .. 1 high
-  tiltL: number; tiltR: number; // -1 angry (inner down) .. 1 worried (inner up)
-  open: number; smile: number; round: number; tongue: number; // mouth
-  blush: number;
-  sneer: number; // nose wrinkle (roar, disgust); only Anna uses it
-}
-export const FACE_KEYS: (keyof FaceParams)[] = ['lidL', 'lidR', 'squint', 'browL', 'browR', 'tiltL', 'tiltR', 'open', 'smile', 'round', 'tongue', 'blush', 'sneer'];
+import { FACE_KEYS, type FaceParams } from '../character/face';
+export { FACE_KEYS, type FaceParams };
 
 export interface Visuals {
   setKit(kit: Kit): void;

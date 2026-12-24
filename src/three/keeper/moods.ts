@@ -1,6 +1,6 @@
 import type { Mood } from '../types';
 import { CH, FACE_IDX, type Pose } from './poses';
-import { FACE_KEYS } from './visuals';
+import { FACE_KEYS } from '../character/face';
 
 /** Things a mood script drives besides the pose channels. */
 export interface Extra {

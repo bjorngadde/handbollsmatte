@@ -5,7 +5,7 @@ import type { KeeperBrain } from '../keeper/brain';
 export interface MetricRun { maxW: number; maxBone: string; top: [string, number][]; pops: number; log: string[]; floorSlide: number; sunk: number; slide: number; plantedFrames: number; footV: number; minFootY: number; frames: number }
 
 /** Dev-only: samples a rig every frame (call after the keeper updated) -> max angular velocity per bone (rad/s) and foot slide while planted (m). */
-export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW = 30) {
+export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW = 50) {
   const names = [...rig.bones.keys()].filter((n) => !/^(index|middle|ring|pinky|thumb)_/.test(n));
   const prev = new Map<string, THREE.Quaternion>(), maxW = new Map<string, number>();
   const feet = ['foot_r', 'foot_l'].map((n) => ({ b: rig.bone(n), p: new THREE.Vector3(), has: false, was: false }));
@@ -18,6 +18,9 @@ export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW 
         const q = rig.bone(n).quaternion, p = prev.get(n);
         if (p) { const w = (2 * Math.acos(Math.min(1, Math.abs(p.dot(q))))) / dt; if (measure && w > (maxW.get(n) ?? 0)) maxW.set(n, w); if (measure && w > popW) { pop = true; if (r.log.length < 14) r.log.push(`${r.frames}:${n}:${w.toFixed(0)}`); } p.copy(q); } else prev.set(n, q.clone());
       }
+      const sk = b.sk; ([['P:shR', sk.sh[0]], ['P:shL', sk.sh[1]], ['P:elL', sk.el[1]], ['P:pel', sk.pelvis]] as [string, THREE.Object3D][]).forEach(([n, j]) => {
+        const p = prev.get(n); if (p) { const w = (2 * Math.acos(Math.min(1, Math.abs(p.dot(j.quaternion))))) / dt; if (measure && w > popW && r.log.length < 24) r.log.push(`${r.frames}:${n}:${w.toFixed(0)}`); p.copy(j.quaternion); } else prev.set(n, j.quaternion.clone());
+      });
       if (measure) { r.frames++; if (pop) r.pops++; }
       feet.forEach((f, i) => {
         f.b.getWorldPosition(v);
