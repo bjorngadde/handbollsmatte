@@ -17,7 +17,7 @@ export function arm(b: ShooterBrain, side: number, delta: number[], pole: number
 }
 
 // ---- the 7 m stance and the wind-up (p = how far the player has pulled back, 0..1)
-const R_READY = [-0.08, 0.30, -0.14], R_WIND = [-0.04, 0.22, -0.44], L_READY = [0.06, 0.10, 0.42], L_WIND = [0.0, 0.12, 0.46];
+const R_READY = [-0.2, 0.22, -0.2], R_WIND = [-0.14, 0.18, -0.5], L_READY = [0.06, 0.10, 0.42], L_WIND = [0.0, 0.12, 0.46];
 const PR = [-0.9, 0.35, -0.25], PL = [0.8, -0.4, 0.2], PALM_BALL = [0, 0.5, 0.9];
 
 export function stance(b: ShooterBrain, p: number, rock: number) {

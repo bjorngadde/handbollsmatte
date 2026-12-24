@@ -24,9 +24,11 @@ export function buildCharacterMaterials(root: THREE.Object3D, label = '1'): Char
       case 'jersey': mesh.material = kit.jersey; break;
       case 'shorts': mesh.material = kit.shorts; break;
       case 'socks': mesh.material = kit.socks; break;
-      case 'body': mesh.material = upgrade(src, { roughness: 0.5, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffc9b0') }); break;
+      case 'body': mesh.material = upgrade(src, { side: THREE.FrontSide, roughness: 0.5, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffc9b0') }); break;
       case 'hair': hairMat = upgrade(src, { alphaTest: 0.45, transparent: false, depthWrite: true, roughness: 0.5, sheen: 0.3, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffd9b0'), clearcoat: 0 }); mesh.material = hairMat; break;
-      case 'brows': case 'lashes': mesh.material = upgrade(src, { alphaTest: 0.4, transparent: false, depthWrite: true }); break;
+      case 'brows': case 'lashes': mesh.material = upgrade(src, { alphaTest: 0.4, transparent: false, depthWrite: true, roughness: 1, specularIntensity: 0, envMapIntensity: 0, sheen: 0 }); break;
+      case 'teeth': mesh.material = upgrade(src, { side: THREE.FrontSide, roughness: 0.65, specularIntensity: 0.3, envMapIntensity: 0.5 }); break;
+      case 'tongue': mesh.material = upgrade(src, { side: THREE.FrontSide, roughness: 0.7, specularIntensity: 0.4 }); break;
       case 'eye_l': case 'eye_r': mesh.material = upgrade(src, { roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 }); break;
       case 'shoes': mesh.material = upgrade(src, { roughness: 0.5, sheen: 0.3 }); break;
       default: mesh.material = upgrade(src);

@@ -10,6 +10,8 @@ import { BALL_R, GRAVITY, GOAL_H, GOAL_HALF, SHOOTER_SPOT } from '../constants';
 
 const VIEWS: Record<string, [number[], number[], number]> = {
   third: [[0.75, 2.0, 10.3], [0, 0.85, 0], 45],
+  hand: [[0.9, 1.75, 8.7], [0.1, 1.6, 7.75], 22],
+  handf: [[-0.1, 1.7, 6.6], [0.1, 1.6, 7.75], 22],
   tp: [[1.0, 1.7, 10.1], [-0.15, 1.1, 7.6], 38],
   front: [[0.7, 1.45, 5.6], [-0.2, 1.2, 7.75], 36],
   side: [[3.6, 1.3, 7.75], [-0.2, 1.15, 7.75], 36],
@@ -17,7 +19,7 @@ const VIEWS: Record<string, [number[], number[], number]> = {
   back: [[-1.4, 1.6, 9.6], [-0.2, 1.3, 7.2], 36],
 };
 type Ev = { t: number; run: () => void };
-const sim = { t: 0, phase: 'hidden' as BallPhase, pull: 0, aim: null as THREE.Vector3 | null, ball: new THREE.Vector3(), vel: new THREE.Vector3(), flying: false, paused: false, events: [] as Ev[], lastShot: null as null | { x: number; y: number; speed: number } };
+const sim = { t: 0, phase: 'hidden' as BallPhase, pull: 0, aim: null as THREE.Vector3 | null, ball: new THREE.Vector3(), vel: new THREE.Vector3(), flying: false, paused: false, follow: null as null | number[], events: [] as Ev[], lastShot: null as null | { x: number; y: number; speed: number } };
 
 function Scene() {
   const api = useRef<ShooterHandle>(null);
@@ -31,6 +33,7 @@ function Scene() {
     if (sim.flying) { sim.vel.y -= GRAVITY * dt; sim.ball.addScaledVector(sim.vel, dt); if (sim.ball.z < -1.2) sim.flying = false; }
     A.update(dt, frame());
     if (!sim.flying && sim.phase !== 'flying' && sim.phase !== 'done') A.hand(sim.ball);
+    if (sim.follow) { const h = A.hand(new THREE.Vector3()), o = sim.follow; camera.position.set(h.x + o[0], h.y + o[1], h.z + o[2]); camera.lookAt(h); (camera as THREE.PerspectiveCamera).fov = 22; camera.updateProjectionMatrix(); }
   };
   useFrame((_, dt) => { if (!sim.paused && api.current?.ready()) step(Math.min(dt, 1 / 20)); if (ballM.current) { ballM.current.position.copy(sim.ball); ballM.current.visible = sim.phase !== 'hidden'; } });
 
@@ -64,7 +67,7 @@ function Scene() {
     };
     const play = (name: string) => { reset(); sim.events = script(name); };
     const L = (window as any).__lab = {
-      sim, view, ctl: () => api.current, reset, play,
+      sim, view, follow: (o: number[] | null) => { sim.follow = o; }, ctl: () => api.current, reset, play,
       phase: (p: BallPhase) => { sim.phase = p; }, pull: (v: number, x?: number, y?: number) => { sim.pull = v; if (x !== undefined) sim.aim = new THREE.Vector3(x, y ?? 1, 0); },
       throw: doThrow, outcome: (r: ShotResult) => { A().outcome(r); sim.phase = 'done'; }, pause: (p: boolean) => { sim.paused = p; },
       /** deterministic replay of a named script to time t, then hold */

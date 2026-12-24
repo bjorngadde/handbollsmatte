@@ -5,7 +5,7 @@ import type { FaceParams } from '../character/face';
 import { CH, N_CH, READY, SPRING, type Pose } from './poses';
 import { D, D0, type Skeleton } from './skeleton';
 import { LEVEL, planSave, rampG, skillBoost, G, type Plan } from './plan';
-import { easeOut, lerp, mulberry, springStep } from './math';
+import { easeOut, lerp, mulberry, smooth, springStep } from './math';
 import { moodPose, newExtra, resetExtra } from './moods';
 import { annaMood, VARIANTS } from './moodsAnna';
 import { savePose } from './saves';
@@ -40,6 +40,8 @@ export class KeeperBrain {
   readonly pos: Pose = READY.slice();
   readonly vel: number[] = new Array(N_CH).fill(0);
   readonly goal: Pose = READY.slice();
+  private readonly base: Pose = READY.slice();
+  moodEnd = -9;
   readonly goalS: Pose = READY.slice(); // eased goal that the springs chase
   readonly add: Pose = new Array(N_CH).fill(0);
   readonly out: Pose = READY.slice();
@@ -106,6 +108,8 @@ export class KeeperBrain {
 
     if (f.mood !== this.moodCur) this.setMood(f.mood);
     const moodOn = this.phase === 'ready' && this.moodCur !== 'idle';
+    if (this.moodT > 0 && !moodOn) this.moodEnd = this.t;
+    this.easeK = FX.sec && (moodOn || this.t - this.moodEnd < 0.35) ? 2.2 : 1;
     this.moodT = moodOn ? this.moodT + dt : 0;
     this.moodBlend = lerp(this.moodBlend, moodOn ? 1 : 0, 1 - Math.exp(-dt * 10));
 
@@ -115,7 +119,13 @@ export class KeeperBrain {
 
     switch (this.phase) {
       case 'ready': case 'react': {
-        if (moodOn) { if (this.style === 'anna') annaMood(this.moodCur, this.moodT, this.moodVar, this.moodBig, this.goal, this.add, this.ex); else moodPose(this.moodCur, this.moodT, this.goal, this.add, this.ex); plantGoal = this.ex.plant; lateralFree = false; kappa = 1.15; }
+        if (moodOn) {
+          if (FX.sec) stanceGoal(this, f); // base to ramp from (a mood script only overrides some channels)
+          if (FX.sec) for (let i = 0; i < N_CH; i++) this.base[i] = this.goal[i];
+          if (this.style === 'anna') annaMood(this.moodCur, this.moodT, this.moodVar, this.moodBig, this.goal, this.add, this.ex); else moodPose(this.moodCur, this.moodT, this.goal, this.add, this.ex);
+          if (FX.sec) { const k = smooth(this.moodT / 0.3); for (let i = 0; i < N_CH; i++) { this.goal[i] = this.base[i] + (this.goal[i] - this.base[i]) * k; this.add[i] *= k; } }
+          plantGoal = this.ex.plant; lateralFree = false; kappa = 1.15;
+        }
         else { stanceGoal(this, f); if (this.phase === 'ready' && (!f.ball || f.ball.phase === 'hidden') && !f.aim) fidget(this); else this.fid.k = -1; }
         if (this.phase === 'react') {
           kappa = 1.3; alertGoal(this, s / Math.max(0.05, lp.react));

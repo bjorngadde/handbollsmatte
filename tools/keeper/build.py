@@ -241,7 +241,7 @@ def make_kit(h, c):
     pelvis_z = B['pelvis'].head_local.z
     neck = B['neck_01'].head_local
     hem_z = pelvis_z + 0.01                           # jersey ends at the hips, over the top of the shorts
-    waist_z = B['spine_01'].head_local.z + 0.02       # shorts go up under the jersey
+    waist_z = hem_z + 0.045                           # shorts reach just far enough up under the jersey
     sleeve_t, shorts_t, socks_t = c.get('sleeve', 0.55), c.get('shorts_len', 0.45), c.get('socks_top', 0.12)
 
     def wsum(w, *names): return sum(w.get(n, 0) for n in names)
@@ -296,7 +296,7 @@ def make_kit(h, c):
             d = push[name]
             if name == 'shorts':
                 d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
-                if v.co.z > hem_z - 0.03: d = 0.005                         # tight waistband under the jersey
+                if v.co.z > hem_z - 0.04: d = 0.002                         # tight waistband, well inside the jersey
             if name == 'jersey' and v.co.z < pelvis_z + 0.25: d += 0.012 * min(1, (pelvis_z + 0.25 - v.co.z) / 0.2)  # looser at the waist
             v.co += v.normal * d
         drape(bm, skin, *DRAPE[name], nipple_groups=[g.index for g in ob.vertex_groups if g.name in ('nipple', 'nippleTip')])

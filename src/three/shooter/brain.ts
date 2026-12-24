@@ -133,7 +133,7 @@ export class ShooterBrain extends KeeperBrain {
   }
 
   /** ball position in her throwing hand (after tick) */
-  handPoint(out: THREE.Vector3) { return this.sk.wr[0].localToWorld(out.set(0, -0.1, 0.07)); }
+  handPoint(out: THREE.Vector3) { return this.sk.wr[0].localToWorld(out.set(0, -0.07, 0.105)); }
   /** where the game should park the ball: in the catch it flies in to both hands, then travels to the throwing hand */
   ballPoint(out: THREE.Vector3) {
     this.handPoint(out);
