@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BALL_READY } from '../constants';
-import { dragAim, dragShot, flickToShot, type Sample, type Shot } from '../flick';
+import { FlickGesture, type Sample } from '../flick';
 import { guidePath } from '../physics';
 import type { AimGuideApi } from '../AimGuide';
 import { placeBall, type GameState } from './state';
@@ -20,30 +20,34 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
   const { gl, camera } = useThree();
   const on = useRef(hooks);
   on.current = hooks;
+  const drag = useRef<FlickGesture | null>(null);
+  const el = gl.domElement;
+  const shot = () => drag.current?.shot(camera, { width: el.clientWidth, height: el.clientHeight });
 
   useEffect(() => {
-    const el = gl.domElement;
     el.style.touchAction = 'none';
-    let shot: Shot | null = null; // smoothed shot-so-far while dragging
-    const size = () => ({ width: el.clientWidth, height: el.clientHeight });
+    let pointer: number | null = null;
     const pos = (e: PointerEvent): Sample => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp }; };
-    const endDrag = () => { guide.current?.hide(); shot = null; g.aim = null; };
+    const endDrag = () => { guide.current?.hide(); pointer = null; drag.current = null; g.aim = null; };
 
     const down = (e: PointerEvent) => {
-      if (on.current.paused()) return;
+      if (on.current.paused() || !e.isPrimary || e.button !== 0) return;
       if (g.pending && g.held > 0.5) { g.held = g.hold; return; } // tap to skip the replay
       if (g.director.shot === 'intro') g.director.set('home'); // ... or the opening crane shot
       if (g.phase !== 'ready') return;
       el.setPointerCapture?.(e.pointerId);
-      g.samples = [pos(e)]; g.phase = 'drag'; g.dragT = 0; shot = null; on.current.hint(false);
+      pointer = e.pointerId;
+      drag.current = new FlickGesture();
+      drag.current.add(pos(e), el.clientHeight);
+      g.phase = 'drag'; g.dragT = 0; on.current.hint(false);
       g.director.set('drag');
     };
     const move = (e: PointerEvent) => {
-      if (g.phase !== 'drag') return;
+      if (e.pointerId !== pointer || g.phase !== 'drag' || !drag.current || on.current.paused()) return;
       const p = pos(e);
-      g.samples.push(p); if (g.samples.length > 40) g.samples.shift();
+      drag.current.add(p, el.clientHeight);
       if (g.view === 'fp') { // first person: the ball follows the finger a little (third person: it stays in her hand)
-        const s0 = g.samples[0];
+        const s0 = drag.current.start;
         const k = 2.2 / Math.max(300, el.clientHeight);
         g.sim.pos.set(
           BALL_READY.x + THREE.MathUtils.clamp((p.x - s0.x) * k, -0.4, 0.4),
@@ -51,17 +55,20 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
           BALL_READY.z + THREE.MathUtils.clamp((p.y - s0.y) * k * 0.3, -0.25, 0.1),
         );
       }
-      g.aim = dragAim(g.samples, camera, size(), g.sim.pos);
-      shot = dragShot(g.samples, camera, size(), g.sim.pos, shot);
-      if (!shot) guide.current?.hide();
-      else { const r = guidePath(g.sim.pos, shot); guide.current?.show(r.path, r.target, r, on.current.aimStrength()); }
+    };
+    const cancel = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return;
+      endDrag();
+      if (g.phase !== 'drag') return;
+      g.phase = 'ready'; placeBall(g); on.current.hint(true); g.readyT = -2; g.director.set('home');
     };
     const up = (e: PointerEvent) => {
-      if (g.phase !== 'drag') return;
-      g.samples.push(pos(e));
-      const s = flickToShot(g.samples, camera, size(), g.sim.pos);
+      if (e.pointerId !== pointer) return;
+      if (g.phase !== 'drag' || on.current.paused()) { cancel(e); return; }
+      move(e);
+      const s = shot();
+      if (!s) { cancel(e); return; }
       endDrag();
-      if (!s) { g.phase = 'ready'; placeBall(g); on.current.hint(true); g.readyT = -2; g.director.set('home'); return; }
       on.current.fire(s.aim, s.speed, s.curve);
     };
 
@@ -77,12 +84,29 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('lostpointercapture', cancel);
     return () => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('pointercancel', cancel);
+      el.removeEventListener('lostpointercapture', cancel);
     };
-  }, [gl, camera, g, guide]);
+  }, [el, camera, g, guide]);
+
+  // Both the camera and Maja's throwing hand move between pointer events.
+  // Refresh once per frame after both have been placed, even during a hold.
+  return function updateGuide() {
+    if (!drag.current) return;
+    if (g.phase !== 'drag') {
+      drag.current = null; g.aim = null; guide.current?.hide(); return;
+    }
+    camera.updateMatrixWorld();
+    const s = shot();
+    g.aim = s?.aim ?? null;
+    if (!s) { guide.current?.hide(); return; }
+    const r = guidePath(g.sim.pos, s);
+    guide.current?.show(r.path, r.target, r, on.current.aimStrength());
+  };
 }

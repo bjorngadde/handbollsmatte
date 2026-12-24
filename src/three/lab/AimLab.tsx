@@ -7,7 +7,7 @@ import Goal from '../Goal';
 import Effects from '../Effects';
 import AimGuide, { type AimGuideApi } from '../AimGuide';
 import { CAM_HOME, BALL_READY, BALL_R } from '../constants';
-import { dragShot, type Sample, type Shot } from '../flick';
+import { flickToShot, type Sample } from '../flick';
 import { guidePath } from '../physics';
 import { setQuality, type Quality } from '../quality';
 
@@ -24,8 +24,7 @@ function Rig() {
         const bx = (p.x * 0.5 + 0.5) * size.width, by = (-p.y * 0.5 + 0.5) * size.height;
         const n = 12, s: Sample[] = [];
         for (let i = 0; i <= n; i++) { const f = i / n, off = bend * Math.sin(Math.PI * f) * Math.hypot(dx, dy); s.push({ x: bx + dx * f - dy / Math.hypot(dx, dy) * off, y: by + dy * f + dx / Math.hypot(dx, dy) * off, t: 1000 + ms * f }); }
-        let shot: Shot | null = null;
-        for (let k = 0; k < 8; k++) shot = dragShot(s, cam, size, BALL_READY, shot);
+        const shot = flickToShot(s, cam, size);
         if (!shot) { guide.current?.hide(); return 'null'; }
         const t0 = performance.now();
         const g = guidePath(BALL_READY, shot);

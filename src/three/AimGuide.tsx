@@ -33,7 +33,7 @@ const ringMat = () => new THREE.ShaderMaterial({
   uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uMode: { value: 0 }, uAlpha: { value: 1 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `uniform vec3 uColor; uniform float uTime, uMode, uAlpha; varying vec2 vUv;
-    float band(float d, float r, float w){ return smoothstep(w, 0.0, abs(d - r)); }
+    float band(float d, float r, float w){ return 1.0 - smoothstep(0.0, w, abs(d - r)); }
     void main(){
       vec2 p = (vUv - 0.5) * 2.0; float d = length(p);
       float pulse = 1.0 + 0.05 * sin(uTime * 5.0);
@@ -43,17 +43,17 @@ const ringMat = () => new THREE.ShaderMaterial({
       float echo = band(d, 0.5 + rip * 0.45, 0.04) * (1.0 - rip) * 0.6;
       float tick = 0.0;
       vec2 q = abs(p);
-      tick += smoothstep(0.035, 0.0, min(q.x, q.y)) * smoothstep(0.62, 0.7, max(q.x, q.y)) * smoothstep(0.92, 0.84, max(q.x, q.y));
-      float dot_ = smoothstep(0.075, 0.05, d);
+      tick += (1.0 - smoothstep(0.0, 0.035, min(q.x, q.y))) * smoothstep(0.62, 0.7, max(q.x, q.y)) * (1.0 - smoothstep(0.84, 0.92, max(q.x, q.y)));
+      float dot_ = 1.0 - smoothstep(0.05, 0.075, d);
       float cross = 0.0;
       if (uMode > 1.5) { // miss: an X
         vec2 r = vec2(p.x + p.y, p.x - p.y) * 0.7071;
-        cross = smoothstep(0.045, 0.02, min(abs(r.x), abs(r.y))) * smoothstep(0.34, 0.3, d);
+        cross = (1.0 - smoothstep(0.02, 0.045, min(abs(r.x), abs(r.y)))) * (1.0 - smoothstep(0.3, 0.34, d));
         dot_ = 0.0; echo = 0.0;
       }
       float star = 0.0;
       if (uMode > 0.5 && uMode < 1.5) { // corner: sparkle
-        float a = atan(p.y, p.x); star = smoothstep(0.1, 0.0, d - 0.1 - 0.18 * pow(abs(cos(a * 2.0 + uTime * 2.0)), 6.0)) * 0.9;
+        float a = atan(p.y, p.x); star = (1.0 - smoothstep(0.0, 0.1, d - 0.1 - 0.18 * pow(abs(cos(a * 2.0 + uTime * 2.0)), 6.0))) * 0.9;
       }
       float a = clamp(ring + halo + echo + tick + dot_ + cross + star, 0.0, 1.0);
       float shadow = band(d, 0.52 * pulse, 0.12) * 0.7;
@@ -61,7 +61,7 @@ const ringMat = () => new THREE.ShaderMaterial({
       gl_FragColor = vec4(c, max(a, shadow) * uAlpha); }`,
 });
 
-/** Dotted aim arc + target reticle. Drive it from the drag loop: show() on every move, hide() on release. */
+/** Dotted aim arc + target reticle. Drive it from the drag loop: show() on every frame, hide() on release. */
 export const AimGuide = forwardRef<AimGuideApi>(function AimGuide(_, ref) {
   const q = useQuality();
   const N = DOTS[q];
@@ -105,7 +105,7 @@ export const AimGuide = forwardRef<AimGuideApi>(function AimGuide(_, ref) {
     const reach = st.strength;
     rMat.uniforms.uAlpha.value = st.fade * (0.65 + 0.35 * Math.min(1, reach * 2));
     st.tScale += ((st.visible ? 1 : 0.6) - st.tScale) * Math.min(1, dt * 12);
-    ring.current.position.copy(st.target).setZ(0.03);
+    ring.current.position.copy(st.target);
     ring.current.scale.setScalar(1.0 * (0.7 + 0.3 * st.tScale));
     // dots: evenly spaced by arc length over the shown share, drifting towards the goal
     const shown = st.len * (SKIP + (1 - SKIP) * st.strength) * (st.strength > 0 ? 1 : 0);

@@ -8,7 +8,7 @@ import Goal, { type GoalHandle } from '../Goal';
 import Ball from '../Ball';
 import { CAM_HOME, BALL_READY } from '../constants';
 import { PHYS_DT, ShotJudge, launch, stepBall, resetBallState } from '../physics';
-import { flickToShot, dragAim, type Sample } from '../flick';
+import { flickToShot, type Sample } from '../flick';
 import type { BallPhase, BallSim, BallViewApi, BallEvent, Capsule, ShotResult } from '../types';
 
 const VIEWS: Record<string, { pos: [number, number, number]; look: [number, number, number]; fov?: number }> = {
@@ -120,11 +120,11 @@ function Lab() {
     const move = (e: PointerEvent) => {
       if (st.phase !== 'drag') return;
       st.samples.push(pt(e));
-      const a = dragAim(st.samples, camera, dims(), BALL_READY);
+      const a = flickToShot(st.samples, camera, dims())?.aim;
       if (aimMark.current) { aimMark.current.visible = !!a; if (a) aimMark.current.position.copy(a); }
     };
     const fire = (samples: Sample[]) => {
-      const r = flickToShot(samples, camera, dims(), BALL_READY);
+      const r = flickToShot(samples, camera, dims());
       if (!r) { st.phase = 'ready'; setText('Inte ett kast (för långsamt / inte uppåt)'); return null; }
       start(launch(BALL_READY.clone(), r.aim, r.speed, r.curve));
       setText(`aim ${r.aim.x.toFixed(2)}, ${r.aim.y.toFixed(2)}  speed ${r.speed.toFixed(1)}  curve ${r.curve.toFixed(2)}`);

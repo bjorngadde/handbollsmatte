@@ -43,7 +43,7 @@ export class ShooterBrain extends KeeperBrain {
   release(shot: { aim: THREE.Vector3; speed: number }) { this.mode = 'throw'; this.mt = 0; this.pw = clamp((shot.speed - 9.5) / 7.5, 0, 1); this.easeK = 0.3; this.lookFixed = this.lookFixed ?? new THREE.Vector3(); this.lookFixed.copy(shot.aim); this.bias = this.aimBias(shot.aim, 1); this.queued = null; }
   result_(r: ShotResult) { if (this.mode === 'throw' && this.mt < 0.5) this.queued = r; else this.startReact(r); }
   private startReact(r: ShotResult) { this.result = r; this.mode = 'react'; this.mt = 0; this.easeK = 1.8; this.setStance('thrown', 0.3); }
-  private aimBias(aim: THREE.Vector3, k: number) { return clamp(Math.atan2(aim.x - this.x, aim.z - this.z) - Math.PI, -0.5, 0.5) * k; }
+  private aimBias(aim: THREE.Vector3, k: number) { return clamp(Math.atan2(this.x - aim.x, this.z - aim.z), -0.5, 0.5) * k; }
 
   // ---- feet: world positions from the fixed stance frame (facing the goal), stepped with lift and heel-toe
   private world(s: Spot, out: { x: number; z: number }) { out.x = this.x - s.x; out.z = this.z - s.z; }

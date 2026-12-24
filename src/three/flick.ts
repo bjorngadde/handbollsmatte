@@ -1,11 +1,7 @@
-// Turns a finger swipe (or mouse drag) into a shot. All screen quantities are normalised by the canvas height H,
-// so the same swipe feels the same on a phone, a tablet and a desktop window.
-//
-// WYSIWYG: the swipe's direction from the ball's screen position is extended to a "reach" point P on screen; the
-// camera ray through P hits the goal plane (z = 0) at the aim point. Short lazy swipe -> P is near the ball -> low
-// and soft; long fast swipe -> P is far up -> high and hard.
+// The endpoint sets aim, speed sets power, and a bend in the path adds spin.
+// Screen distances are normalised by canvas height, in CSS pixels.
 import * as THREE from 'three';
-import { SHOT_SPEED_MIN, SHOT_SPEED_MAX } from './constants';
+import { BALL_R, SHOT_SPEED_MIN, SHOT_SPEED_MAX } from './constants';
 
 export interface Sample { x: number; y: number; t: number } // CSS px relative to the canvas, ms
 
@@ -13,19 +9,17 @@ export interface Sample { x: number; y: number; t: number } // CSS px relative t
 export const FLICK = {
   MIN_LEN: 0.05, // swipes shorter than this (x H) are taps
   MIN_SPEED: 0.5, // x H per second: slower is not a throw
-  MIN_UP: 0.3, // -dy/len must exceed this: swipe has to go upward (about +-72 degrees of vertical)
+  MIN_UP: 0.015, // x H. A low corner can be almost level with Maja's hand.
   SPEED_LO: 1.0, SPEED_HI: 3.6, // x H/s mapped onto SHOT_SPEED_MIN..SHOT_SPEED_MAX
-  REACH_GAIN: 0.83, REACH_PER_SPEED: 0.15, // reach = length * (GAIN + PER_SPEED * speed[H/s]); finger travels less than the ball
-  TAIL: 0.4, // fraction of the path (from the end) whose heading is blended into the aim direction
-  TAIL_WEIGHT: 0.4,
-  WINDOW_MS: 70, LOOKBACK_MS: 260, // speed = fastest 70 ms window within the last 260 ms before release
+  WINDOW_MS: 70, // fastest short window over the drag
   CURVE_DEAD_DEG: 8, CURVE_FULL_DEG: 45, CURVE_MIN_LEN: 0.12, // heading change of the path that gives sidespin
-  AIM_Y_MIN: 0.08, AIM_Y_MAX: 3.4, AIM_X_MAX: 5,
+  AIM_Y_MIN: BALL_R + 0.01, AIM_Y_MAX: 3.4, AIM_X_MAX: 5,
 };
 
-export const reachGain = (speedHPerS: number) => FLICK.REACH_GAIN + FLICK.REACH_PER_SPEED * speedHPerS;
+type Size = { width: number; height: number };
+export interface Shot { aim: THREE.Vector3; speed: number; curve: number }
 
-const _p = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
+const _o = new THREE.Vector3(), _d = new THREE.Vector3();
 
 function pathLen(s: Sample[], a = 0, b = s.length - 1) {
   let l = 0;
@@ -33,18 +27,12 @@ function pathLen(s: Sample[], a = 0, b = s.length - 1) {
   return l;
 }
 
-/** Fastest short window near the end of the gesture, in H per second. */
-function releaseSpeed(s: Sample[], H: number, lookback = FLICK.LOOKBACK_MS): number {
-  const tEnd = s[s.length - 1].t;
-  let best = 0;
-  for (let j = s.length - 1; j > 0 && tEnd - s[j].t < lookback; j--) {
-    let i = j - 1;
-    while (i > 0 && s[j].t - s[i].t < FLICK.WINDOW_MS) i--;
-    const dt = s[j].t - s[i].t;
-    if (dt < 20) continue;
-    best = Math.max(best, (pathLen(s, i, j) / dt) * 1000 / H);
-  }
-  return best;
+function windowSpeed(s: Sample[], end: number, H: number) {
+  let i = end - 1;
+  while (i > 0 && s[end].t - s[i].t < FLICK.WINDOW_MS) i--;
+  const dt = s[end].t - s[i].t;
+  if (dt < 20) return 0;
+  return Math.hypot(s[end].x - s[i].x, s[end].y - s[i].y) * 1000 / (dt * H);
 }
 
 /** Point `frac` of the way along the path (by length). */
@@ -60,7 +48,7 @@ function along(s: Sample[], frac: number, out: { x: number; y: number }) {
 }
 
 /** Screen point -> point on the plane z = 0 (clamped to something sensible). */
-export function screenToGoalPlane(camera: THREE.Camera, size: { width: number; height: number }, x: number, y: number, out = new THREE.Vector3()): THREE.Vector3 {
+export function screenToGoalPlane(camera: THREE.Camera, size: Size, x: number, y: number, out = new THREE.Vector3()): THREE.Vector3 {
   _o.setFromMatrixPosition(camera.matrixWorld);
   _d.set((x / size.width) * 2 - 1, -(y / size.height) * 2 + 1, 0.5).unproject(camera).sub(_o).normalize();
   const t = _d.z < -1e-4 ? -_o.z / _d.z : 60;
@@ -69,45 +57,6 @@ export function screenToGoalPlane(camera: THREE.Camera, size: { width: number; h
   out.x = Math.max(-FLICK.AIM_X_MAX, Math.min(FLICK.AIM_X_MAX, out.x));
   out.y = Math.max(FLICK.AIM_Y_MIN, Math.min(FLICK.AIM_Y_MAX, out.y));
   return out;
-}
-
-function aimFrom(s: Sample[], camera: THREE.Camera, size: { width: number; height: number }, ballPos: THREE.Vector3, speedH: number, minLen: number): THREE.Vector3 | null {
-  if (s.length < 2) return null;
-  const H = size.height;
-  _p.copy(ballPos).project(camera);
-  const bx = (_p.x * 0.5 + 0.5) * size.width, by = (-_p.y * 0.5 + 0.5) * H;
-  const a = s[0], z = s[s.length - 1];
-  let dx = z.x - a.x, dy = z.y - a.y;
-  const len = Math.hypot(dx, dy);
-  if (len < minLen * H || -dy / len < FLICK.MIN_UP) return null;
-  // blend in the heading of the last part of the path (what the finger was doing as it let go)
-  const tail = { x: 0, y: 0 };
-  along(s, 1 - FLICK.TAIL, tail);
-  const tx = z.x - tail.x, ty = z.y - tail.y, tl = Math.hypot(tx, ty);
-  dx /= len; dy /= len;
-  if (tl > 4) { dx = dx * (1 - FLICK.TAIL_WEIGHT) + (tx / tl) * FLICK.TAIL_WEIGHT; dy = dy * (1 - FLICK.TAIL_WEIGHT) + (ty / tl) * FLICK.TAIL_WEIGHT; const n = Math.hypot(dx, dy); dx /= n; dy /= n; }
-  if (-dy < FLICK.MIN_UP * 0.8) return null;
-  const reach = len * reachGain(speedH);
-  return screenToGoalPlane(camera, size, bx + dx * reach, by + dy * reach);
-}
-
-export function flickToShot(samples: Sample[], camera: THREE.Camera, size: { width: number; height: number }, ballPos: THREE.Vector3): { aim: THREE.Vector3; speed: number; curve: number } | null {
-  if (samples.length < 2) return null;
-  const H = size.height;
-  const u = releaseSpeed(samples, H);
-  if (u < FLICK.MIN_SPEED) return null;
-  const aim = aimFrom(samples, camera, size, ballPos, u, FLICK.MIN_LEN);
-  if (!aim) return null;
-  const k = Math.min(1, Math.max(0, (u - FLICK.SPEED_LO) / (FLICK.SPEED_HI - FLICK.SPEED_LO)));
-  const speed = SHOT_SPEED_MIN + (SHOT_SPEED_MAX - SHOT_SPEED_MIN) * (k * k * (3 - 2 * k));
-  return { aim, speed, curve: curveOf(samples, H) };
-}
-
-/** Live estimate while the finger is still down (the keeper's eyes follow it). */
-export function dragAim(samples: Sample[], camera: THREE.Camera, size: { width: number; height: number }, ballPos: THREE.Vector3): THREE.Vector3 | null {
-  if (samples.length < 2) return null;
-  const u = Math.max(1.0, releaseSpeed(samples, size.height));
-  return aimFrom(samples, camera, size, ballPos, u, 0.025);
 }
 
 /** Heading change between the first and last part of the path -> sidespin (+ = curves to the right). */
@@ -122,23 +71,37 @@ function curveOf(s: Sample[], H: number): number {
   return Math.sign(turn) * Math.min(1, m);
 }
 
-export interface Shot { aim: THREE.Vector3; speed: number; curve: number }
-const speedOf = (u: number) => { const k = Math.min(1, Math.max(0, (u - FLICK.SPEED_LO) / (FLICK.SPEED_HI - FLICK.SPEED_LO))); return SHOT_SPEED_MIN + (SHOT_SPEED_MAX - SHOT_SPEED_MIN) * (k * k * (3 - 2 * k)); };
+/** Keep the start and peak speed through holds and fine adjustments. Only
+ * thin the older path samples, leaving the recent speed window intact. */
+export class FlickGesture {
+  private samples: Sample[] = [];
+  private peak = 0;
+  get start() { return this.samples[0]; }
+  get tip() { return this.samples[this.samples.length - 1]; }
 
-/**
- * The shot flickToShot would give if the finger let go now. Stays put while the finger rests: the speed is the
- * fastest the drag has been so far (not the instantaneous one). Pass the previous result as `prev` to smooth it
- * (it is updated in place and returned); null = not a throw yet.
- */
-export function dragShot(samples: Sample[], camera: THREE.Camera, size: { width: number; height: number }, ballPos: THREE.Vector3, prev?: Shot | null, smooth = 0.4): Shot | null {
-  if (samples.length < 2) return null;
-  const H = size.height;
-  const u = releaseSpeed(samples, H, Infinity);
-  if (u < FLICK.MIN_SPEED) return null;
-  const aim = aimFrom(samples, camera, size, ballPos, u, FLICK.MIN_LEN);
-  if (!aim) return null;
-  const speed = speedOf(u), curve = curveOf(samples, H);
-  if (!prev) return { aim: aim.clone(), speed, curve };
-  prev.aim.lerp(aim, smooth); prev.speed += (speed - prev.speed) * smooth; prev.curve += (curve - prev.curve) * smooth;
-  return prev;
+  add(p: Sample, height: number) {
+    const s = this.samples;
+    if (s.length && p.x === this.tip.x && p.y === this.tip.y) return;
+    if (s.length >= 192) s.splice(0, 128, ...s.slice(0, 128).filter((_, i) => i % 2 === 0));
+    s.push(p);
+    if (s.length > 1) this.peak = Math.max(this.peak, windowSpeed(s, s.length - 1, height));
+  }
+
+  shot(camera: THREE.Camera, size: Size): Shot | null {
+    if (this.samples.length < 2) return null;
+    const a = this.start, z = this.tip;
+    const up = a.y - z.y, len = Math.hypot(z.x - a.x, up);
+    if (len < FLICK.MIN_LEN * size.height || up < FLICK.MIN_UP * size.height) return null;
+    if (this.peak < FLICK.MIN_SPEED) return null;
+    const k = THREE.MathUtils.clamp((this.peak - FLICK.SPEED_LO) / (FLICK.SPEED_HI - FLICK.SPEED_LO), 0, 1);
+    const speed = THREE.MathUtils.lerp(SHOT_SPEED_MIN, SHOT_SPEED_MAX, k * k * (3 - 2 * k));
+    return { aim: screenToGoalPlane(camera, size, z.x, z.y), speed, curve: curveOf(this.samples, size.height) };
+  }
+}
+
+/** Batch version for recorded drags and the aim lab. */
+export function flickToShot(samples: Sample[], camera: THREE.Camera, size: Size) {
+  const drag = new FlickGesture();
+  for (const p of samples) drag.add(p, size.height);
+  return drag.shot(camera, size);
 }

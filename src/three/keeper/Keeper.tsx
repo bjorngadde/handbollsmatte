@@ -12,6 +12,7 @@ import { useQuality } from '../quality';
 import { loadAnna, annaDims, ANNA_SCALE } from './anna';
 import { CharacterRig } from '../character/rig';
 import { fitColliders } from './colliders';
+import { KeeperLimits } from './limits';
 import { KeeperClips } from './clipdir';
 import { ClipLayer, clipLibrary, type ClipLibrary } from '../character/clips';
 import { CharacterPhysics } from '../physics/characterPhysics'; // physics layer: spring bones + hit reactions
@@ -50,6 +51,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   useEffect(() => { let on = true; clipLibrary().then((l) => on && setLib(l)); return () => { on = false; }; }, []);
   const layer = useMemo(() => (rig && lib ? new ClipLayer(rig, lib) : null), [rig, lib]);
   const dir = useMemo(() => (layer ? new KeeperClips(layer, body.brain) : null), [layer, body]);
+  const limits = useMemo(() => rig ? new KeeperLimits(rig) : null, [rig]);
   const phys = useMemo(() => (rig ? new CharacterPhysics(rig) : null), [rig]);
   const ballVel = useMemo(() => new THREE.Vector3(), []); // ball velocity at the start of the frame = just before a contact in this frame
   const vis = useRef<Visuals | null>(null);
@@ -63,8 +65,17 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   useImperativeHandle(ref, () => ({
     update(dt: number, f: KeeperFrame) {
       const b = brain.current; b.update(dt, f); if (f.ball?.vel) ballVel.copy(f.ball.vel);
-      if (rig) { if (dir) { dir.b === b || (dir.b = b); dir.pre(dt); } rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); layer?.update(dt); dir?.post(); phys?.update(dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
-      else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
+      if (rig) {
+        if (dir) { dir.b = b; dir.pre(dt); }
+        rig.stable = FX.ik;
+        rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt);
+        layer?.update(dt);
+        phys?.update(dt);
+        if (FX.ik) limits?.apply(dt); else limits?.reset();
+        dir?.post();
+        fitColliders(b, rig, dt);
+        rig.setFace(b.face, b.eyeYaw, b.eyePitch);
+      } else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
     },
     colliders: () => brain.current.caps,
     shot: (p) => brain.current.shot(p),
@@ -72,12 +83,12 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
     outcome: (r) => brain.current.outcome(r),
     headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
     root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
-    reset: (seed = 7) => { dir?.reset(); brain.current = new KeeperBrain(sk, seed, mode); if (dir) dir.b = brain.current; phys?.reset(); },
+    reset: (seed = 7) => { dir?.reset(); limits?.reset(); brain.current = new KeeperBrain(sk, seed, mode); if (dir) dir.b = brain.current; phys?.reset(); },
     brain: () => brain.current,
     rig: () => rig,
     phys: () => phys,
     clips: () => layer, clipDir: () => dir,
-  }), [sk, rig, mode, phys, layer]);
+  }), [sk, rig, mode, phys, layer, limits, dir]);
 
   if (import.meta.env.DEV) { const w = window as unknown as { __keeperBrain?: () => KeeperBrain; __keeperLayer?: () => ClipLayer | null; __keeperDir?: () => KeeperClips | null }; w.__keeperBrain = () => brain.current; w.__keeperLayer = () => layer; w.__keeperDir = () => dir; (w as unknown as { __keeperPhys?: () => unknown }).__keeperPhys = () => phys; }
   return (

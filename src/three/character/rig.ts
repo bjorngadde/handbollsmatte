@@ -35,6 +35,8 @@ interface Finger { bone: THREE.Bone; rest: THREE.Quaternion; axis: Vec; max: num
  */
 export class CharacterRig {
   readonly group = new THREE.Group();
+  /** Unanimated source skeleton. Clips can finish loading after the first pose. */
+  readonly bindRoot: THREE.Object3D;
   readonly bones = new Map<string, THREE.Bone>();
   private maps: Map1[] = [];
   private wq = new Map<THREE.Object3D, THREE.Quaternion>();
@@ -48,6 +50,7 @@ export class CharacterRig {
   stable = true;
 
   constructor(scene: THREE.Object3D, private sk: Skeleton, kit: Kit, readonly scale = 1.05, label = '1') {
+    this.bindRoot = scene.getObjectByName('Root')!;
     const root = cloneSkinned(scene);
     this.group.add(root); root.updateMatrixWorld(true);
     root.traverse((o) => { if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone); });

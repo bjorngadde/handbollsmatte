@@ -30,7 +30,12 @@ export function lateral(b: KeeperBrain, dt: number, f: KeeperFrame, vmax: number
 
 /** Feet get re-planted where they currently are (no pop). */
 export function plantFeet(b: KeeperBrain) {
-  for (let i = 0; i < 2; i++) { const ft = b.feet[i]; ft.x = b.footW[i].x; ft.z = b.footW[i].z; ft.swing = -1; ft.yaw = b.rootYaw() + (i ? 0.14 : -0.14); }
+  for (let i = 0; i < 2; i++) {
+    const ft = b.feet[i];
+    ft.x = b.footW[i].x; ft.z = b.footW[i].z; ft.swing = -1;
+    ft.hold = ft.load = ft.lift = ft.pitch = 0;
+    ft.yaw = b.rootYaw() + (i ? 0.14 : -0.14);
+  }
 }
 /** Initialise the free-foot springs at the actual current pelvis-frame positions. */
 export function freeFeetFromWorld(b: KeeperBrain) {

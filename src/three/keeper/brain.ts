@@ -5,10 +5,10 @@ import type { FaceParams } from '../character/face';
 import { CH, N_CH, READY, SPRING, type Pose } from './poses';
 import { D, D0, type Skeleton } from './skeleton';
 import { LEVEL, planSave, rampG, skillBoost, G, type Plan } from './plan';
-import { easeOut, lerp, mulberry, smooth, springStep } from './math';
+import { clamp, easeOut, lerp, mulberry, smooth, springStep } from './math';
 import { moodPose, newExtra, resetExtra } from './moods';
 import { annaMood, VARIANTS } from './moodsAnna';
-import { savePose } from './saves';
+import { blockPose, savePose } from './saves';
 import { CAP_PARTS, CAP_RADII, updateColliders } from './colliders';
 import { alertGoal, breathe, fidget, stanceGoal } from './idle';
 import { freeFeetFromWorld, lateral, newFoot, plantFeet, stepFeet, type Foot } from './footwork';
@@ -20,7 +20,7 @@ import { Look } from './look';
 import { ground, recTimes } from './recover';
 import { FX } from './fx';
 
-export type Phase = 'ready' | 'react' | 'crouch' | 'air' | 'land' | 'recover';
+export type Phase = 'ready' | 'react' | 'block' | 'crouch' | 'air' | 'land' | 'recover';
 
 const v = () => new THREE.Vector3();
 
@@ -50,11 +50,15 @@ export class KeeperBrain {
   eyeYaw = 0; eyePitch = 0;
   readonly sec = new Secondary(); readonly balance = new Balance(); readonly look = new Look();
   pending: ShotPrediction | null = null; shotT = 0; landT = 0; recT = 0; reachStarted = false;
+  private pendingT = 0;
   tx = 0; nextWander = 0; feintUntil = 0; feintDir = 0;
   moodCur: Mood = 'idle'; moodT = 0; moodBlend = 0;
   plantW = { x: 1, v: 0 }; plantGoal = 1; stanceW = { x: 0.26, v: 0 };
   feet: Foot[] = [0, 1].map(newFoot);
   footW = [v(), v()]; handW = [v(), v()]; handStart = [v(), v()]; footStart = [v(), v()];
+  // IK history belongs to this skeleton. The shooter runs the same solver just before us.
+  readonly bendHints = [v(), v(), v(), v()];
+  readonly palmTwist = [0, 0];
   blinkAt = 2; blinkT = -1; idleW = 1;
   tenseW = 0; impact = 0; surprise = 0; lastResult: string | null = null;
   lookT = v();
@@ -75,6 +79,8 @@ export class KeeperBrain {
   /** a captured landing / get-up clip owns the body: the brain waits in 'land' (see clipdir.ts) */
   clipBusy = false; /** side steps come from captured clips: the procedural lateral glide is off */ stepMode = false; level: keyof typeof LEVEL = 'medel'; ballPhase: string = 'hidden';
   moodVar = 0; moodBig = false; lockVar = false; lastVar: Record<string, number> = {};
+  capturedMood: Mood = 'idle';
+  exactRead = false; // Keeper lab only. Keep the reaction delay and physical limits.
 
   constructor(readonly sk: Skeleton, seed = 7, readonly style: 'cartoon' | 'anna' = 'cartoon') {
     this.rng = mulberry(seed); this.rng2 = mulberry(seed * 7919 + 13);
@@ -86,8 +92,14 @@ export class KeeperBrain {
 
   // ---- gameplay hooks ----
   shot(p: ShotPrediction) {
-    this.pending = p; this.shotT = this.t; this.plan = null; this.reachStarted = false; this.lastResult = null;
-    if (this.phase === 'ready' || this.phase === 'recover') { this.phase = 'react'; }
+    this.pending = p; this.pendingT = this.t; this.lastResult = null;
+    // Keep a dive's clock and landing intact when a replay is skipped.
+    // After getting up, only the remaining flight time is available.
+    if (!this.clipBusy) this.beginReaction();
+  }
+  private beginReaction() {
+    this.shotT = this.pendingT; this.plan = null; this.reachStarted = false;
+    this.phase = 'react'; this.vy = 0;
   }
   touched(e: { point: THREE.Vector3; part: Capsule['part'] }) {
     this.impact = 0.45; this.surprise = 0.5;
@@ -125,6 +137,12 @@ export class KeeperBrain {
           if (FX.sec) stanceGoal(this, f); // base to ramp from (a mood script only overrides some channels)
           if (FX.sec) for (let i = 0; i < N_CH; i++) this.base[i] = this.goal[i];
           if (this.style === 'anna') annaMood(this.moodCur, this.moodT, this.moodVar, this.moodBig, this.goal, this.add, this.ex); else moodPose(this.moodCur, this.moodT, this.goal, this.add, this.ex);
+          // A captured reaction already acts out the mood. Keep the face and
+          // fingers, without layering a second jump, turn or knee drop under it.
+          if (this.capturedMood === this.moodCur) {
+            for (let i = 0; i < CH.fist0; i++) { this.goal[i] = FX.sec ? this.base[i] : READY[i]; this.add[i] = 0; }
+            resetExtra(this.ex);
+          }
           if (FX.sec) { const k = smooth(this.moodT / 0.3); for (let i = 0; i < N_CH; i++) { this.goal[i] = this.base[i] + (this.goal[i] - this.base[i]) * k; this.add[i] *= k; } }
           plantGoal = this.ex.plant; lateralFree = false; kappa = 1.15;
         }
@@ -133,10 +151,24 @@ export class KeeperBrain {
           kappa = 1.3; alertGoal(this, s / Math.max(0.05, lp.react));
           if (s >= lp.react - boost * 0.04 && this.pending) {
             const p = this.pending; this.pending = null;
-            this.plan = planSave(p.path, p.onTarget, s, this.x, this.vx, this.z, this.armScale === 1 ? lp : { ...lp, reach: lp.reach * this.armScale }, boost, this.rng);
-            if (this.plan) this.phase = 'crouch'; else { this.phase = 'ready'; this.surprise = 0.3; }
+            const skill = this.exactRead ? { ...lp, err: 0, wrong: 0, flinch: 0 } : lp;
+            this.plan = planSave(p.path, p.onTarget, s, this.x, this.vx, this.z, skill, boost, this.rng, this.style);
+            if (this.plan) this.phase = this.style === 'anna' ? 'block' : 'crouch';
+            else { this.phase = 'ready'; this.surprise = 0.3; }
           }
         }
+        break;
+      }
+      case 'block': {
+        const pl = this.plan!;
+        lateralFree = false; kappa = 1.65;
+        // Take a short step into the line of the shot, then let the trailing foot catch up.
+        const duration = Math.max(0.24, pl.tC - pl.tPush);
+        const travel = pl.leg ? 0 : clamp(pl.vx * duration * 0.55, -0.32, 0.32);
+        const x = pl.x0 + travel * smooth((s - pl.tPush) / duration);
+        this.vx = (x - this.x) / dt;
+        blockPose(pl, s, this.goal);
+        if (s >= pl.tLand) { this.phase = 'ready'; this.tx = 0; this.nextWander = this.t + 0.6; }
         break;
       }
       case 'crouch': {
@@ -174,7 +206,7 @@ export class KeeperBrain {
     this.x += this.vx * dt;
     if (lateralFree) lateral(this, dt, f, lp.shuffle);
     else if (this.phase === 'ready' || this.phase === 'react' || this.phase === 'recover') { /* standing still during moods */ this.vx *= Math.exp(-dt * 6); }
-    if (this.phase === 'ready' || this.phase === 'react') this.y = this.ex.hop;
+    if (this.phase === 'ready' || this.phase === 'react') this.y = Math.max(this.ex.hop, this.y - 2.5 * dt);
     if (this.phase === 'recover') this.y = 0;
 
     // plant / unplant feet (capture where they are so there is no pop)
@@ -183,7 +215,7 @@ export class KeeperBrain {
     springStep(this.stanceW, this.ex.stanceW, 14, 1, dt);
 
     this.stepSprings(dt, kappa);
-    stepFeet(this, dt, plantGoal === 1);
+    stepFeet(this, dt, plantGoal === 1 && !(this.phase === 'block' && this.plan?.leg));
     breathe(this, dt, moodOn);
     if (FX.balance) this.balance.update(this, dt, moodOn);
     this.sec.update(this, dt); this.sec.apply(this.out, this.secW(moodOn));
@@ -219,7 +251,8 @@ export class KeeperBrain {
     for (let i = 0; i < N_CH; i++) { this.pos[i] = READY[i]; this.vel[i] = 0; this.goalS[i] = READY[i]; }
     this.phase = 'ready'; this.tx = 0; this.nextWander = this.t + 0.6;
     for (let i = 0; i < 2; i++) this.footW[i].copy(feet[i]);
-    this.plantGoal = 1; this.plantW.x = 1; plantFeet(this);
+    this.plantGoal = 1; this.plantW.x = 1; this.plantW.v = 0; plantFeet(this);
+    if (this.pending) this.beginReaction();
   }
   /** a captured step / clip ended: planted feet where the clip left them, the root where the clip's pelvis is (pose channels stay) */
   replant(x: number, z: number, feet: THREE.Vector3[]) {

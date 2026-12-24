@@ -9,6 +9,26 @@ import { clamp, lerp, smooth } from './math';
 export type SavePhase = 'crouch' | 'air' | 'land' | 'recover';
 const tmp: Pose = READY.slice();
 
+/** Standing block. Keep the legs under the hips and the elbows out as the
+ * shoulders turn into the shot. The final wrist path is solved in world space. */
+export function blockPose(pl: Plan, s: number, g: Pose) {
+  const low = pl.leg ? 0.22 : smooth((1.28 - pl.P.y) / 0.95), high = smooth((pl.P.y - 1.35) / 0.55);
+  const lean = clamp((pl.P.x - pl.x0) * 0.48, -0.38, 0.38);
+  const w = smooth((s - pl.tPush) / 0.09) * (1 - smooth((s - pl.tC - 0.09) / 0.3));
+  put(g, {
+    pel: [(pl.leg ? -0.24 : 0.14) * lean, 0.8 - 0.25 * low + 0.12 * high, -0.04],
+    pelR: [0.08 + 0.22 * low, 0.2 * lean, -0.34 * lean],
+    tor: [0.2 + 0.42 * low - 0.22 * high, 0.2 * lean, -0.66 * lean],
+    head: [-0.22 - 0.3 * low, 0, 0.5 * lean],
+    hp0: [-0.34, 0.55 - 0.45 * low + 0.48 * high, 0.45],
+    hp1: [0.34, 0.55 - 0.45 * low + 0.48 * high, 0.45],
+    hq0: [0.28 + 0.65 * low, low, 1], hq1: [-0.28 - 0.65 * low, low, 1],
+    hl0: [-0.85, -0.45, -0.45], hl1: [0.85, -0.45, -0.45],
+    kp0: [-0.2 - 0.28 * low, 0, 1], kp1: [0.2 + 0.28 * low, 0, 1],
+  }, { browL: -0.3, browR: -0.3, smile: -0.1, open: 0.25 });
+  for (let i = 0; i < g.length; i++) g[i] = lerp(READY[i], g[i], w);
+}
+
 /** Goal pose for a save phase (authored for a dive to +x, mirrored for -x). Hand/foot targets in the pelvis frame. */
 export function savePose(plan: Plan, phase: SavePhase, tl: number, g: Pose) {
   const p = tmp; for (let i = 0; i < p.length; i++) p[i] = READY[i];
@@ -74,6 +94,30 @@ export function contactHand(pl: Plan, i: number, out: THREE.Vector3): boolean {
     default: return false;
   }
 }
+
+/** Enclose a central shot. At full stretch only the leading arm goes to the ball. */
+export function blockHand(pl: Plan, i: number, out: THREE.Vector3) {
+  const wide = pl.leg || Math.abs(pl.P.x - pl.x0) > 0.55;
+  if (wide && (pl.side > 0 ? 1 : 0) !== i) return false;
+  out.copy(pl.P);
+  if (!wide) out.x += (i ? 1 : -1) * 0.13;
+  out.z -= 0.055;
+  out.y += pl.leg ? 0.55 : clamp((1.2 - pl.P.y) * 0.08, -0.07, 0.08);
+  return true;
+}
+
+/** Lift the near foot, toe first, then return it to its original plant. */
+export function blockFoot(pl: Plan, i: number, s: number, ankle: THREE.Vector3) {
+  if (!pl.leg || (pl.side > 0 ? 1 : 0) !== i) return 0;
+  const duration = Math.max(0.19, pl.tC - pl.tPush - 0.02);
+  const elapsed = s - pl.tPush;
+  const w = smooth(elapsed / duration) * (1 - smooth((elapsed - duration - 0.06) / 0.23));
+  ankle.x = lerp(ankle.x, pl.P.x - pl.side * 0.05, w);
+  ankle.y = lerp(ankle.y, clamp(pl.P.y, D.ankle, 0.56), w);
+  ankle.z = lerp(ankle.z, pl.P.z - 0.14, w);
+  return w;
+}
+
 export function contactFoot(pl: Plan, i: number, out: THREE.Vector3): boolean {
   if (pl.type !== 'lowSide' || (pl.side > 0 ? 1 : 0) !== i) return false;
   out.set(pl.P.x - pl.side * 0.1, Math.max(D.ankle, pl.P.y - 0.02), pl.P.z - 0.05); return true;

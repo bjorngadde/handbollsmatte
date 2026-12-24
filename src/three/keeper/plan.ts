@@ -30,6 +30,7 @@ export interface Plan {
   x0: number; vx: number; vy: number; roll: number; // root motion + body tilt
   wrong: boolean; // started leaning the wrong way, arrives late
   clip?: boolean; // a captured save clip drives the body (the brain's own dive physics is off)
+  leg?: boolean; // open the near leg and cover the space above it with the same-side arm
   lateral: boolean; // a real dive (body goes horizontal) vs reaching in place
 }
 
@@ -47,18 +48,45 @@ const gauss = (rng: () => number) => Math.sqrt(-2 * Math.log(1 - rng())) * Math.
  * not worth reacting (ball not on target / too late).
  */
 export function planSave(path: THREE.Vector3[], onTarget: boolean, tNow: number, x0: number, vx0: number, keeperZ: number,
-  lp: LevelParams, boost: number, rng: () => number): Plan | null {
+  lp: LevelParams, boost: number, rng: () => number, style: 'cartoon' | 'anna' = 'cartoon'): Plan | null {
   if (!path.length) return null;
   // contact: when the ball is ~0.55 m in front of him
-  let iC = path.findIndex((p, i) => i / 60 >= tNow && p.z <= keeperZ + 0.55);
-  if (iC < 0) iC = path.length - 1;
-  const tC = iC / 60;
-  const Pt = path[iC];
+  const plane = keeperZ + 0.55;
+  const iC = path.findIndex((p) => p.z <= plane);
+  if (iC <= 0) return null;
+  // At 17 m/s a whole prediction sample can put the wrist 28 cm too far back.
+  const a = path[iC - 1], b = path[iC];
+  const u = (a.z - plane) / (a.z - b.z);
+  const tC = (iC - 1 + u) / 60;
+  const Pt = new THREE.Vector3().lerpVectors(a, b, u);
   if (!onTarget && Math.abs(Pt.x) > 1.5 + 0.35) return null;
   if (!onTarget && (Pt.y > 2.35 || Pt.y < -0.1)) return null;
-  if (tC - tNow < 0.06) return null;
+  if (tC - tNow < (style === 'anna' ? 0 : 0.06)) return null;
   const sk = lp.err * (1 - 0.35 * boost);
-  const P = new THREE.Vector3(Pt.x + gauss(rng) * sk, clamp(Pt.y + gauss(rng) * sk * 0.7, 0.05, 2.4), Pt.z);
+  const ex = gauss(rng) * sk, ey = gauss(rng) * sk * 0.7;
+  if (style === 'anna') {
+    // Keep the read separate from physical reach. A clear shot to one side can
+    // fool her on distance and timing without sending her diving the other way.
+    const error = Math.min(0.5, 0.8 * sk);
+    const P = new THREE.Vector3(
+      Pt.x + clamp(ex, -error, error),
+      clamp(Pt.y + clamp(ey, -0.75 * error, 0.75 * error), 0.1, 2.3),
+      plane,
+    );
+    const dx = P.x - x0, side = dx >= 0 ? 1 : -1, distance = Math.abs(dx);
+    const wrong = distance > 0.5 && rng() < lp.wrong * (1 - 0.5 * boost);
+    const delay = wrong ? Math.min(0.13, (tC - tNow) * 0.6) : 0;
+    const tPush = Math.max(tNow + delay, tC - 0.42);
+    const lead = tC - tPush;
+    // At short range stay square. Reserve the football dives for shots
+    // outside a standing block, with time and lateral speed for a push-off.
+    const lateral = distance > 0.92 && P.y < 1.68 && lead >= 0.3 && lp.dive * lead >= 0.28;
+    const leg = !lateral && P.y < 0.68 && distance > 0.32;
+    const type = P.y >= 1.68 ? 'high' : distance > 0.55 ? (P.y < 0.8 ? 'lowSide' : 'sideHigh') : P.y < 0.8 ? 'lowMid' : 'mid';
+    const vx = side * Math.min(lp.dive, Math.max(0, distance - 0.18) * 2);
+    return { type, side, P, tC, tPush, tLand: tC + 0.4, x0, vx, vy: 0, roll: 0, lateral, leg, wrong };
+  }
+  const P = new THREE.Vector3(Pt.x + ex, clamp(Pt.y + ey, 0.05, 2.4), Pt.z);
   const dx = P.x - x0, side: 1 | -1 = dx >= 0 ? 1 : -1, adx = Math.abs(dx);
   const reachK = lp.reach * (1 + 0.03 * boost * 10 / 10);
   const tAvail = tC - tNow;

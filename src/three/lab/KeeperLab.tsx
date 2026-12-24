@@ -4,13 +4,14 @@ import * as THREE from 'three';
 import Stage from '../Stage';
 import { Keeper, type KeeperHandle } from '../keeper/Keeper';
 import { KEEPERS, kitFor, type KeeperId } from '../../keepers';
-import type { KeeperFrame, Mood, ShotPrediction } from '../types';
+import type { KeeperFrame, Mood, BallEvent } from '../types';
 import type { Level } from '../../questions';
 import { FX, setFx } from '../keeper/fx';
 import { motionMetrics, type MetricRun } from './motionMetrics';
 import { libraryFromJson, setClipLibrary, type PlayOpts } from '../character/clips';
 import { loadAnna } from '../keeper/anna';
-import { BALL_R, BALL_READY, CAM_HOME, GOAL_H, GOAL_HALF, GRAVITY, KEEPER_HOME, POST } from '../constants';
+import { BALL_R, BALL_READY, CAM_HOME, GOAL_H, GOAL_HALF, KEEPER_HOME, POST } from '../constants';
+import { PHYS_DT, ShotJudge, launch, predict, stepBall } from '../physics';
 
 // ?stopgap: BVH-retargeted clips served by the test harness (until clips.glb ships)
 if (new URLSearchParams(location.search).has('stopgap')) setClipLibrary(Promise.all([loadAnna(), fetch('/__stopgap/clips.json').then((r) => r.json())]).then(([g, j]) => libraryFromJson(g.scene, j)));
@@ -29,71 +30,50 @@ const VIEWS: Record<string, [number[], number[], number?]> = {
 
 const sim = {
   level: 'medel' as Level, goals: 0, mood: 'idle' as Mood, kit: 'klassisk' as KeeperId,
-  ev: null as Ev, paused: false, t: 0, evT: 0,
-  ball: { phase: 'ready' as 'ready' | 'flying' | 'done', pos: new THREE.Vector3().copy(BALL_READY), vel: new THREE.Vector3() },
+  ev: null as Ev, paused: false, exactRead: false, t: 0, evT: 0,
+  ball: { phase: 'ready' as 'ready' | 'flying' | 'done', pos: BALL_READY.clone(), vel: new THREE.Vector3(), spin: new THREE.Vector3() },
+  acc: 0, judge: new ShotJudge(), events: [] as BallEvent[], touchPart: '', touchAt: new THREE.Vector3(),
   aim: null as THREE.Vector3 | null, moodUntil: 0, result: '' as string, autoMood: true, stats: { saves: 0, shots: 0 },
   variant: null as number | null, big: false, touchedOnce: false, floorBounces: 0, trail: [] as THREE.Vector3[],
 };
 
-function predict(pos: THREE.Vector3, vel: THREE.Vector3): ShotPrediction {
-  const p = pos.clone(), v = vel.clone(), path: THREE.Vector3[] = [], dt = 1 / 60;
-  let cross: THREE.Vector3 | null = null, tc = 0, bounces = 0;
-  for (let i = 0; i < 240; i++) {
-    path.push(p.clone());
-    if (!cross && p.z <= KEEPER_HOME.z) { cross = p.clone(); tc = i * dt; }
-    v.y -= GRAVITY * dt; p.addScaledVector(v, dt);
-    if (p.y < BALL_R) { p.y = BALL_R; v.y *= -0.6; bounces++; }
-    if (p.z < -0.2 || bounces > 2) break;
-  }
-  cross ??= p.clone();
-  // at the goal plane
-  let at0 = path.find((q) => q.z <= 0) ?? path[path.length - 1];
-  const onTarget = Math.abs(at0.x) < GOAL_HALF - 0.05 && at0.y > 0.05 && at0.y < GOAL_H;
-  return { cross, t: tc, onTarget, speed: vel.length(), path };
-}
-
-const cap = new THREE.Vector3(), ab = new THREE.Vector3(), ap = new THREE.Vector3(), cl = new THREE.Vector3();
+// Replay the same flight, contacts and verdict as Court3D. A touch can
+// deflect the ball into the net, so only the judge can call a save.
 function ballStep(dt: number, api: KeeperHandle) {
   const b = sim.ball;
   if (b.phase !== 'flying') return;
-  const n = 4, h = dt / n;
-  for (let s = 0; s < n; s++) {
-    b.vel.y -= GRAVITY * h; b.pos.addScaledVector(b.vel, h);
-    if (b.pos.y < BALL_R && b.vel.y < 0) { b.pos.y = BALL_R; b.vel.y *= -0.62; b.vel.x *= 0.95; b.vel.z *= 0.95; sim.floorBounces++; }
-    for (const c of api.colliders()) {
-      ab.subVectors(c.b, c.a); const l2 = ab.lengthSq();
-      ap.subVectors(b.pos, c.a); const t = l2 > 1e-9 ? THREE.MathUtils.clamp(ap.dot(ab) / l2, 0, 1) : 0;
-      cl.copy(c.a).addScaledVector(ab, t);
-      const d = b.pos.distanceTo(cl), R = c.r + BALL_R;
-      if (d < R) {
-        cap.subVectors(b.pos, cl).normalize();
-        b.pos.copy(cl).addScaledVector(cap, R);
-        const rel = b.vel.clone().sub(c.vel ?? new THREE.Vector3()).dot(cap);
-        if (rel < 0) { b.vel.addScaledVector(cap, -(1 + 0.45) * rel); }
-        if (!sim.touchedOnce) { sim.touchedOnce = true; (sim as any).touchPart = c.part; (sim as any).touchAt = b.pos.clone(); api.touched({ point: b.pos.clone(), part: c.part }); sim.result = 'save'; }
+  sim.acc += dt;
+  while (sim.acc >= PHYS_DT) {
+    sim.acc -= PHYS_DT;
+    sim.events.length = 0;
+    stepBall(b, PHYS_DT, api.colliders(), sim.events);
+    for (const e of sim.events) {
+      if (e.type === 'floor') sim.floorBounces++;
+      if (e.type !== 'keeper') continue;
+      if (!sim.touchedOnce) {
+        sim.touchedOnce = true; sim.touchPart = e.part; sim.touchAt.copy(e.point);
       }
+      api.touched(e);
     }
-    // posts / bar
-    const px = GOAL_HALF + POST / 2;
-    for (const sx of [-1, 1]) if (b.pos.z < POST / 2 + BALL_R && b.pos.z > -POST / 2 - BALL_R && Math.abs(b.pos.x - sx * px) < POST / 2 + BALL_R && b.pos.y < GOAL_H + POST) { b.vel.x *= -0.6; b.pos.x = sx * (px + (POST / 2 + BALL_R) * 1.001); }
-    if (b.pos.z < 0 && b.pos.z > -0.3 && !sim.result) {
-      const inMouth = Math.abs(b.pos.x) < GOAL_HALF && b.pos.y > 0 && b.pos.y < GOAL_H;
-      sim.result = inMouth ? 'goal' : 'miss'; api.outcome(sim.result as 'goal'); sim.stats.shots++;
-      if (inMouth) { if (sim.autoMood) { sim.mood = 'sad'; sim.moodUntil = sim.t + 2.2; } }
+    const result = sim.judge.feed(sim.events, b, PHYS_DT);
+    if (!result) continue;
+    sim.result = result;
+    api.outcome(result);
+    sim.stats.shots++;
+    if (result === 'save') sim.stats.saves++;
+    if (sim.autoMood && (result === 'save' || result === 'goal' || result === 'corner')) {
+      sim.mood = result === 'save' ? 'cheer' : 'sad';
+      sim.moodUntil = sim.t + 2.2;
     }
-    if (b.pos.z < -1.3 && b.vel.z < 0) { b.vel.z *= -0.15; }
   }
-  if (sim.result === 'save' && sim.autoMood && sim.mood === 'idle' && sim.t > sim.evT + 0.9) { sim.mood = 'cheer'; sim.moodUntil = sim.t + 2.2; api.outcome('save'); sim.stats.saves++; sim.stats.shots++; }
-  if (b.pos.z > 9 && b.vel.z > 0) b.phase = 'done';
-  if (b.pos.z < -1.2 && Math.abs(b.vel.length()) < 0.3) b.phase = 'done';
+  if (sim.result && (b.pos.z > 9 || sim.t > sim.evT + 3)) b.phase = 'done';
 }
 
 function fire(x: number, y: number, speed: number, api: KeeperHandle) {
-  const b = sim.ball; b.pos.copy(BALL_READY); b.phase = 'flying'; sim.touchedOnce = false; sim.result = ''; sim.floorBounces = 0;
-  const dx = x - b.pos.x, dz = -b.pos.z, d = Math.hypot(dx, dz), t = d / speed;
-  b.vel.set(dx / t, (y - b.pos.y + 0.5 * GRAVITY * t * t) / t, dz / t);
-  sim.evT = sim.t;
-  api.shot(predict(b.pos, b.vel));
+  sim.ball = { ...launch(BALL_READY, new THREE.Vector3(x, y, 0), speed, 0), phase: 'flying' };
+  sim.touchedOnce = false; sim.touchPart = ''; sim.result = ''; sim.floorBounces = 0;
+  sim.evT = sim.t; sim.judge.reset(); sim.acc = 0;
+  api.shot(predict(sim.ball, KEEPER_HOME.z));
 }
 
 function frameFor(): KeeperFrame {
@@ -101,7 +81,7 @@ function frameFor(): KeeperFrame {
   return { level: sim.level, goals: sim.goals, mood: sim.mood, ball: b.phase === 'done' ? { phase: 'done', pos: b.pos, vel: b.vel } : { phase: b.phase === 'flying' ? 'flying' : 'ready', pos: b.pos, vel: b.vel }, aim: sim.aim, time: sim.t };
 }
 
-function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
+function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.RefObject<HTMLInputElement> }) {
   const api = useRef<KeeperHandle>(null);
   const [kitId, setKitId] = useState<KeeperId>('klassisk');
   const { camera } = useThree();
@@ -118,12 +98,13 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
   const reset = () => { api.current!.reset(); if (sim.variant !== null) { const br = api.current!.brain(); br.lockVar = true; br.moodVar = sim.variant; br.moodBig = sim.big; } sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; };
   const step = (dt: number) => {
     sim.t += dt;
-    if (sim.mood !== 'idle' && sim.moodUntil > 0 && sim.t > sim.moodUntil) { sim.mood = 'idle'; sim.moodUntil = 0; if (sim.result === 'save') sim.result = 'saved'; }
-    ballStep(dt, api.current!);
+    if (sim.mood !== 'idle' && sim.moodUntil > 0 && sim.t > sim.moodUntil) { sim.mood = 'idle'; sim.moodUntil = 0; }
     api.current!.update(dt, frameFor());
+    ballStep(dt, api.current!);
   };
   useFrame((_, dt) => {
     if (!sim.paused) step(Math.min(dt, 1 / 20));
+    if (frame.current && !sim.paused) frame.current.value = String(Math.min(180, Math.round(sim.t * 60)));
     const m = ballMesh.current; if (m) { m.visible = sim.ball.phase !== 'done'; m.position.copy(sim.ball.pos); }
   });
 
@@ -132,13 +113,16 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
     const run = (ev: Ev, t: number) => {
       reset(); sim.ev = ev; const dt = 1 / 60;
       if (ev?.kind === 'mood') { sim.mood = ev.m; }
-      if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
+      if (ev?.kind === 'shot') {
+        A().brain().exactRead = sim.exactRead;
+        fire(ev.x, ev.y, ev.speed, A());
+      }
       for (let s = 0; s < Math.round(t / dt); s++) step(dt);
       (window as any).__post?.();
     };
     (window as any).__lab = {
       sim,
-      shoot: (x: number, y: number, speed = 12) => { sim.paused = false; sim.ev = { kind: 'shot', x, y, speed }; fire(x, y, speed, A()); },
+      shoot: (x: number, y: number, speed = 12) => { sim.paused = false; run({ kind: 'shot', x, y, speed }, 0); },
       mood: (m: Mood, secs = 0) => { sim.paused = false; sim.mood = m; sim.moodUntil = secs ? sim.t + secs : 0; sim.ev = { kind: 'mood', m }; },
       kit: (k: KeeperId) => { setKitId(k); setKit(k); },
       level: (l: Level) => { sim.level = l; }, goals: (n: number) => { sim.goals = n; },
@@ -157,7 +141,6 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       clipAt: (name: string, t: number, o: PlayOpts = {}) => { sim.paused = true; const L = A().clips()!; L.anchor.x = 0; L.anchor.z = KEEPER_HOME.z; L.anchor.yaw = 0; L.play(name, { snap: true, blend: 0, hold: true, from: t, rate: 0, ...o }); A().update(1 / 60, frameFor()); },
 
       fx: (o: boolean | Partial<typeof FX>) => { setFx(o); return { ...FX }; },
-      /** dev: scrub a scenario at 60 Hz and report max angular velocity per bone + foot slide while planted */
       /** dev: save-rate sweep with the real rig + clips (like reach.test.ts, but through bones/colliders): random shots at 12 m/s */
       sweep: (level: Level, N = 100, seed0 = 1, clipsOn = true) => {
         sim.autoMood = false; sim.paused = true; sim.level = level; sim.goals = 0; const st = { n: 0, s: 0, cn: 0, cs: 0, nn: 0, ns: 0 }; const types: Record<string, number[]> = {};
@@ -168,11 +151,11 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
           A().reset(i + 1); sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
           for (let k = 0; k < 40; k++) step(1 / 60);
           fire(x, y, 12, A()); const nm = () => A().clipDir()?.saveName || 'proc';
-          for (let k = 0; k < 80 && !sim.touchedOnce && sim.result !== 'goal' && sim.result !== 'miss'; k++) step(1 / 60);
-          const ok = sim.touchedOnce; st.n++; if (ok) st.s++;
+          for (let k = 0; k < 180 && !sim.result; k++) step(1 / 60);
+          const ok = sim.result === 'save'; st.n++; if (ok) st.s++;
           if (GOAL_HALF - Math.abs(x) < 0.4) { st.cn++; if (ok) st.cs++; }
           if (Math.abs(x) < 0.5) { st.nn++; if (ok) st.ns++; }
-          if (ok && GOAL_HALF - Math.abs(x) < 0.4) (types['_corner'] as any as string[] ?? ((types['_corner'] as any) = [])).push(`${x.toFixed(2)},${y.toFixed(2)} ${(sim as any).touchPart} P=${A().brain().plan?.P.x.toFixed(2)},${A().brain().plan?.P.y.toFixed(2)} ${nm()} bx=${A().brain().x.toFixed(2)}`);
+          if (ok && GOAL_HALF - Math.abs(x) < 0.4) (types['_corner'] as any as string[] ?? ((types['_corner'] as any) = [])).push(`${x.toFixed(2)},${y.toFixed(2)} ${sim.touchPart} P=${A().brain().plan?.P.x.toFixed(2)},${A().brain().plan?.P.y.toFixed(2)} ${nm()} bx=${A().brain().x.toFixed(2)}`);
           const k = nm(); (types[k] ??= [0, 0, 0, 0])[0]++; { const mi = A().clipDir()?.miss ?? -1; if (mi >= 0) { types[k][2] += mi; types[k][3]++; } } if (ok) types[k][1]++;
         }
         sim.autoMood = true; setFx({ clips: true }); reset();
@@ -180,7 +163,7 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       },
       missDump: (level: Level, shots: number[][]) => {
         sim.autoMood = false; sim.paused = true; sim.level = level; const out: string[] = [];
-        for (const [x, y] of shots) { A().reset(40); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false; for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); const d = A().clipDir()!; out.push(`${x},${y} ${sim.touchedOnce ? 'SAVE' : 'miss'} ${d.saveName} d=${d.miss.toFixed(2)} ${d.missV}`); }
+        for (const [x, y] of shots) { A().reset(40); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false; for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); const d = A().clipDir()!; out.push(`${x},${y} ${sim.touchedOnce ? 'TOUCH' : 'miss'} ${d.saveName} d=${d.miss.toFixed(2)} ${d.missV}`); }
         sim.autoMood = true; reset(); return out;
       },
       /** dev: near-body shots that were not saved: closest approach (gap to the nearest collider surface), when, and which clip */
@@ -230,7 +213,7 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
         sim.ev = { kind: 'shot', x, y, speed: 12 }; fire(x, y, 12, A());
         for (let i = 0; i < Math.round(T * 60); i++) {
           step(1 / 60); const d = A().clipDir(), L = A().clips();
-          ['foot_l', 'foot_r'].forEach((n, k) => { rig.bone(n).getWorldPosition(v); const j = v.distanceTo(prev[k]); if (i > 0 && j > 0.04) out.push(`${i}:${n}:${(j * 100).toFixed(0)}cm stage=${d?.stageName} ph=${A().brain().phase} lock=${L?.footLocked(k)}`); prev[k].copy(v); });
+          ['foot_r', 'foot_l'].forEach((n, k) => { rig.bone(n).getWorldPosition(v); const j = v.distanceTo(prev[k]); if (i > 0 && j > 0.04) out.push(`${i}:${n}:${(j * 100).toFixed(0)}cm stage=${d?.stageName} ph=${A().brain().phase} lock=${L?.footLocked(k)}`); prev[k].copy(v); });
         }
         sim.autoMood = true; reset(); return out;
       },
@@ -292,20 +275,31 @@ function GoalFrame() {
 
 export default function KeeperLab() {
   const [kit, setKit] = useState<KeeperId>('klassisk');
+  const frame = useRef<HTMLInputElement>(null);
   const ui = new URLSearchParams(location.search).get('ui') !== '0';
   const w = () => (window as any).__lab;
   return (
     <>
       <Canvas shadows camera={{ position: CAM_HOME.pos.toArray(), fov: 40, near: 0.1, far: 80 }} dpr={1} gl={{ antialias: true, preserveDrawingBuffer: true }}>
-        <Scene setKit={setKit} />
+        <Scene setKit={setKit} frame={frame} />
       </Canvas>
       {ui && (
-        <div style={{ position: 'fixed', top: 4, left: 4, right: 4, display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 12, zIndex: 5 }}>
+        <div style={{ position: 'fixed', top: 4, left: 4, right: 4, display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 12, color: '#142139', zIndex: 5 }}>
           {(['idle', 'laugh', 'cheer', 'sad', 'tease'] as Mood[]).map((m) => <button key={m} onClick={() => w().mood(m, 3)}>{m}</button>)}
           {KEEPERS.map((k) => <button key={k.id} style={{ fontWeight: kit === k.id ? 700 : 400 }} onClick={() => w().kit(k.id)}>{k.name}</button>)}
           {(['latt', 'medel', 'svar'] as Level[]).map((l) => <button key={l} onClick={() => w().level(l)}>{l}</button>)}
-          {[[-1.3, 1.8], [1.3, 1.8], [0, 1], [-1.2, 0.2], [1.2, 0.2], [0, 0.2]].map(([x, y]) => <button key={`${x}${y}`} onClick={() => w().shoot(x, y, 12)}>{x},{y}</button>)}
+          {[[-1.3, 1.8], [1.3, 1.8], [-1.3, 1], [1.3, 1], [0, 1], [-0.8, 0.15], [0.8, 0.15], [-1.2, 0.2], [1.2, 0.2], [0, 0.2]].map(([x, y]) => <button key={`${x}${y}`} onClick={() => w().shoot(x, y, 12)}>{x},{y}</button>)}
           {['home', 'close', 'face', 'side', 'front'].map((v) => <button key={v} onClick={() => w().view(v)}>{v}</button>)}
+          <label style={{ color: 'white', background: '#142139', padding: 4 }}>
+            Replay frame <input ref={frame} type="range" min={1} max={180} defaultValue={32} onChange={(e) => w().scrub(+e.target.value / 60)} />
+          </label>
+          <button onClick={() => w().pause(!sim.paused)}>Pause / play</button>
+          <label style={{ color: 'white', background: '#142139', padding: 4 }}>
+            <input type="checkbox" defaultChecked={sim.exactRead} onChange={(e) => {
+              sim.exactRead = e.target.checked;
+              if (sim.ev?.kind === 'shot' && frame.current) w().scrub(frame.current.valueAsNumber / 60);
+            }} /> Exact read
+          </label>
         </div>
       )}
     </>

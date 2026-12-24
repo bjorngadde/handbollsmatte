@@ -110,7 +110,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     sfx.shoot();
   }
 
-  useFlickInput(g, guide, {
+  const updateGuide = useFlickInput(g, guide, {
     paused: () => props.current.paused,
     aimStrength: () => AIM[props.current.level],
     fire,
@@ -212,6 +212,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     contactTarget.x = t.b.x; contactTarget.z = t.b.z; contactTarget.active = true; // soft contact shadow under her
     d.update(dt, { ball: g.sim.pos, keeper: t.b, head: t.c, time: g.time }, size.width / Math.max(1, size.height));
     d.apply(camera as THREE.PerspectiveCamera, g.time);
+    updateGuide();
     // close-up on the keeper: focus on her, blur the net and the stands
     if (d.shot === 'keeper') setFocus(camera.position.distanceTo(t.c), { range: 2.5, blur: 3 });
     else if (g.focused) setFocus(null);

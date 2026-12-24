@@ -102,7 +102,8 @@ export function annaMood(mood: Mood, m: number, variant: number, big: boolean, g
       const d = sm(0.12, 0.5, m) * (1 - sm(1.2, 1.5, m)), kn = d > 0.02;
       ex.plant = m < 0.1 || m > 1.5 ? 1 : 0; ex.stanceW = 0.3;
       put(g, { pel: [0, 0.88 - 0.37 * d, -0.04 * d], tor: [0.1 + 0.45 * d, 0, 0], head: [0.1 + 0.3 * d, 0, 0], hp0: [-0.19 * (1 - d) - 0.26 * d, 0.85 * (1 - d) - 0.45 * d, 0.03 + 0.3 * d], hp1: [0.19 + 0.12 * Math.sin(Math.PI * d), 0.85 * (1 - d) + 0.1 * d, 0.03 + 0.34 * Math.sin(Math.PI * d)], hq0: [0, 1, 0.2], hq1: [-1, 0, 0.2], hl0: [-1, -0.2, -0.6], hl1: [0.8, -0.2, -0.8],
-        fp0: [-0.14, -0.795 + 0.355 * d, 0.07 - 0.47 * d], fp1: [0.14 * d + 0.27 * (1 - d), -0.795 + 0.355 * d, 0.07 - 0.47 * d], fr0: [0, -0.14 + 3.28 * d, Math.PI * d], fr1: [0, 0.14 - 3.28 * d, -Math.PI * d] },
+        fp0: [-0.27 + 0.13 * d, -0.795 + 0.44 * d, 0.07 - 0.47 * d], fp1: [0.27 - 0.13 * d, -0.795 + 0.44 * d, 0.07 - 0.47 * d],
+        fr0: [1.12 * d, -0.14, 0], fr1: [1.12 * d, 0.14, 0] },
         { ...sad, open: 0.1 + 0.8 * shout, browL: 0.5 - 0.9 * shout, browR: 0.5 - 0.9 * shout, tiltL: 0.9 - 1.8 * shout, tiltR: 0.9 - 1.8 * shout, sneer: 0.5 * shout });
       if (kn && m > 0.5) A('hp0', 1, -Math.max(0, S((m - 0.5) * 1.4)) * 0.06);
     } else if (v === 0) { // hands on head, turns to look at the net, shakes her head

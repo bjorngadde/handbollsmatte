@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { BALL_READY } from '../constants';
 import type { BallEvent, BallPhase, BallSim, Mood, ShotResult } from '../types';
 import { ShotJudge } from '../physics';
-import type { Sample } from '../flick';
 import { Director, type View } from '../director';
 
 /** All per-frame game state of the 3D court. It lives outside React and is mutated by the frame loop. */
@@ -11,7 +10,6 @@ export function createGameState(taunt: number, activity: number, view: View) {
     view,
     phase: 'hidden' as BallPhase,
     sim: { pos: BALL_READY.clone(), vel: new THREE.Vector3(), spin: new THREE.Vector3() } as BallSim,
-    samples: [] as Sample[],
     judge: new ShotJudge(),
     events: [] as BallEvent[],
     acc: 0, // physics time not yet simulated

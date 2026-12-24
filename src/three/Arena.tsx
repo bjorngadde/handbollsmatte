@@ -8,7 +8,7 @@ import { floorTexture, floorGeometry, FLOOR_CENTER_Z } from './arena/floor';
 import { ledTextures, LED_PERIOD, LED_H, type LedSet } from './arena/led';
 import { Crowd, makeCrowdU } from './arena/Crowd';
 import { Stands, Roof, Shafts, Scoreboard, FarGoal, RIG_X, RIG_Z, RIG_Y } from './arena/Structure';
-import { Flashes, RigFlares, LedSpill, ContactBlobs, SpotPool, makeFxU } from './arena/Fx';
+import { Flashes, RigFlares, LedSpill, ContactBlobs, SpotPool, makeFxU } from './arena/ArenaEffects';
 import { Beams } from './arena/Beams';
 import { gradePunch, moment } from './arena/fx';
 

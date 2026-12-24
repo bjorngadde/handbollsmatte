@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import type { FxU } from './Fx';
+import type { FxU } from './ArenaEffects';
 
 /**
  * Moving spot beams from the roof rigs: additive soft-edged cones, all merged into ONE draw. The cone orientation is computed in the

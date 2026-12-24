@@ -226,7 +226,9 @@ function despike(q: Float32Array, n: number, nb: number) {
     if (ang(a, b) < 0.8) continue;
     for (let k = 1; k <= 4 && f + k < n; k++) {
       m.fromArray(q, ((f + k) * nb + j) * 4);
-      if (ang(a, m) < 0.5 + 0.25 * k) { for (let g = f; g < f + k; g++) { b.copy(a).slerp(m, (g - f + 1) / (k + 1)).toArray(q, (g * nb + j) * 4); } f += k; break; }
+      // The arm may still be swinging on both sides of an isolated bad sample.
+      const flip = k === 1 && ang(a, b) > 2 && ang(b, m) > 2 && ang(a, m) < 1.1;
+      if (flip || ang(a, m) < 0.5 + 0.25 * k) { for (let g = f; g < f + k; g++) { b.copy(a).slerp(m, (g - f + 1) / (k + 1)).toArray(q, (g * nb + j) * 4); } f += k; break; }
     }
   }
 }
@@ -302,7 +304,7 @@ export class ClipLayer {
   /** foot locks (ankle world target); lw = lock weight */
   private lock = [0, 1].map(() => ({ on: false, t: V3(), w: 0 }));
   private floorLift = 0;
-  /** output sampled last frame: world ankle positions, whether the clip planted the foot */
+  /** World ankles in brain order (right, left). Clip.plant uses the opposite order. */
   readonly footW = [V3(), V3()];
   /** lock on all the time while this layer has any leg weight (set false to disable) */
   feetLock = true; ground = true;
@@ -315,7 +317,7 @@ export class ClipLayer {
     this.pelvisB = rig.bone('pelvis');
     rig.group.updateMatrixWorld(true);
     const root = rig.bone('Root'); root.getWorldQuaternion(this.rootQ); this.rootInv.copy(this.rootQ).invert();
-    this.rest = new RestPose(root); this.rest.rootQ.copy(this.rootQ);
+    this.rest = new RestPose(rig.bindRoot); this.rest.rootQ.copy(this.rootQ);
     this.ratio = this.restPelvisY(this.rest) / Math.max(1e-6, this.restPelvisY(lib.rest));
     this.lookBones = [rig.bone('neck_01'), rig.bone('head')];
     this.tail = [];
@@ -367,7 +369,7 @@ export class ClipLayer {
     for (const b of this.bound) { _q1.fromArray(this.buf, b.j * 4).premultiply(b.fix); if (b.bone === this.pelvisB) _q1.premultiply(yl); _q2.fromArray(this.from, b.j * 4); _q1.invert().multiply(_q2).toArray(this.off, b.j * 4); }
     this.clipWorldPelvis(c, this.pc, this.pw, true); this.offP.copy(this.p0).sub(this.pw); // world offset (anchor-relative): from - clip
     this.p0.copy(this.pc);
-    this.lock.forEach((l) => { l.on = false; });
+    this.resetIK();
     return c;
   }
   /** scrub: hold the clip at time t (rate 0 clips) */
@@ -375,7 +377,12 @@ export class ClipLayer {
   /** let a held / scrubbed clip run again */
   resume(rate: number, o: Partial<PlayOpts> = {}) { this.rate = rate; this.opts = { ...this.opts, hold: false, ...o }; this.ended = false; this.fadeRate = 0; }
   /** drop the clip at once (resets) */
-  clear() { this.cur = null; this.fadeRate = 0; GROUPS.forEach((g) => { this.wc[g] = 0; this.wt[g] = 0; }); this.lock.forEach((l) => { l.on = false; l.w = 0; }); this.floorLift = 0; }
+  clear() { this.cur = null; this.fadeRate = 0; GROUPS.forEach((g) => { this.wc[g] = 0; this.wt[g] = 0; }); this.resetIK(); this.floorLift = 0; }
+  private resetIK() {
+    this.lock.forEach((l) => { l.on = false; l.w = 0; });
+    this.reach.forEach((r) => { r.w = 0; r.corr.setScalar(0); });
+    this.poles.clear();
+  }
   /** a stop() fade is under way */
   get fading() { return this.fadeRate > 0 && GROUPS.every((g) => this.wt[g] === 0); }
   footLocked(i: number) { return this.lock[i].w > 0.5; }
@@ -417,7 +424,12 @@ export class ClipLayer {
   update(dt: number) {
     this.time += dt;
     const c = this.cur; if (!c) return;
-    this.ct += dt * (c.contactT !== undefined && this.ct > c.contactT && this.opts.rate2 ? this.opts.rate2 : this.rate);
+    // Split a frame straddling contact between the approach and follow-through rates.
+    const tc = c.contactT, after = this.opts.rate2;
+    if (tc !== undefined && after !== undefined && this.rate > 0) {
+      const before = clamp((tc - this.ct) / this.rate, 0, dt);
+      this.ct += before * this.rate + (dt - before) * after;
+    } else this.ct += dt * this.rate;
     // weights ease toward their targets
     const k = 1 - Math.exp(-dt * (this.fadeRate || 14));
     for (const g of GROUPS) this.wc[g] += (this.wt[g] - this.wc[g]) * k;
@@ -487,29 +499,25 @@ export class ClipLayer {
     }
   }
 
-  /** feet the clip plants stay where they first touched (two-bone IK on the leg, the pelvis stays) */
   /** hand targets (world) the owner wants the arms to reach: blended in by `w`, the correction is clamped to `maxDist` so a clip never teleports a hand */
   readonly reach = [0, 1].map(() => ({ w: 0, t: V3(), max: 0.35, corr: V3() }));
-  private prevArm = new Map<THREE.Bone, THREE.Quaternion>();
   private armIK(dt = 1 / 60) {
     for (let i = 0; i < 2; i++) {
       const r = this.reach[i], sd = i ? 'l' : 'r', hand = this.rig.bone(`hand_${sd}`);
       if (r.w < 0.01 && r.corr.lengthSq() < 1e-5) continue;
       hand.getWorldPosition(_goal);
       if (r.w >= 0.01) { _goal2.subVectors(r.t, _goal); const d = _goal2.length(); if (d > r.max) _goal2.multiplyScalar(r.max / d); _goal2.multiplyScalar(r.w); } else _goal2.set(0, 0, 0);
-      r.corr.lerp(_goal2, 0.3); // the correction itself is low-passed (and eased out the same way): the hand never jumps
+      r.corr.lerp(_goal2, 1 - Math.exp(-dt * 38));
       const bones = [this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand];
-      if (r.corr.lengthSq() > 2.5e-5) this.solve2(this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand, _goal2.copy(r.corr).add(_goal), this.wc[i ? "armL" : "armR"]);
-      // safety net: a solver flip may not turn a joint faster than a human arm could
-      for (const b of bones) { const p = this.prevArm.get(b); if (p) { const dot = Math.min(1, Math.abs(p.dot(b.quaternion))), a = 2 * Math.acos(dot), mx = 45 * dt; if (a > mx) { _q1.copy(p).slerp(b.quaternion, mx / a); b.quaternion.copy(_q1); } } else this.prevArm.set(b, new THREE.Quaternion()); this.prevArm.get(b)!.copy(b.quaternion); }
+      if (r.corr.lengthSq() > 2.5e-5) this.solve2(bones[0], bones[1], hand, _goal2.copy(r.corr).add(_goal), this.wc[i ? 'armL' : 'armR'], false);
     }
   }
   private footLock(dt: number, c: Clip) {
     const t = this.clipClamped();
     for (let i = 0; i < 2; i++) {
-      const sd = i ? 'r' : 'l', L = this.lock[i], gw = this.wc[i ? 'legR' : 'legL'];
+      const sd = i ? 'l' : 'r', L = this.lock[i], gw = this.wc[i ? 'legL' : 'legR'];
       const foot = this.rig.bone(`foot_${sd}`); foot.getWorldPosition(this.footW[i]);
-      const want = this.feetLock && gw > 0.5 && c.plantAt(t, i) === 1;
+      const want = this.feetLock && gw > 0.5 && c.plantAt(t, 1 - i) === 1;
       if (want && !L.on) { L.on = true; L.t.copy(this.footW[i]); L.t.y = Math.max(L.t.y, this.rig.scale * 0.07); }
       if (!want) L.on = false;
       L.w = clamp(L.w + (L.on ? dt / 0.13 : -dt / 0.1), 0, 1); // blended in / out over ~0.1 s from wherever the foot is
@@ -522,15 +530,23 @@ export class ClipLayer {
   /** world-space two-bone IK for thigh/calf/foot toward `target` (keeps the knee's bend side; the foot keeps its world rotation) */
   private solveLeg(sd: string, target: THREE.Vector3, w: number) { this.solve2(this.rig.bone(`thigh_${sd}`), this.rig.bone(`calf_${sd}`), this.rig.bone(`foot_${sd}`), target, w); }
   private poles = new Map<THREE.Bone, THREE.Vector3>();
-  private solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number) {
+  private solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number, lockOrientation = true) {
     th.getWorldPosition(_hip); ca.getWorldPosition(_knee); ft.getWorldPosition(_ank);
     const La = _hip.distanceTo(_knee), Lb = _knee.distanceTo(_ank);
     _tgt.copy(_ank).lerp(target, w).sub(_hip);
     const d0 = _tgt.length(); if (d0 < 1e-4) return;
-    const d = clamp(d0, Math.abs(La - Lb) + 0.02, (La + Lb) * 0.999);
+    // Limit flexion to about 145 degrees. A target near the shoulder must not fold the arm in half.
+    const d = clamp(d0, Math.max(Math.abs(La - Lb) + 0.02, (La + Lb) * 0.3), (La + Lb) * 0.999);
     _u.copy(_tgt).multiplyScalar(1 / d0);
-    _pole.subVectors(_knee, _hip); _pole.addScaledVector(_u, -_pole.dot(_u));
+    // Swing the captured bend plane with the limb. Projecting the old elbow straight
+    // onto the new plane can reverse the hinge when a straight arm changes direction.
+    _v.subVectors(_ank, _hip).normalize();
+    _pole.subVectors(_knee, _hip); _pole.addScaledVector(_v, -_pole.dot(_v));
+    _pole.applyQuaternion(_s1.setFromUnitVectors(_v, _u));
     const hint = this.poles.get(th) ?? this.poles.set(th, V3().set(0, 0, 1)).get(th)!;
+    hint.addScaledVector(_u, -hint.dot(_u));
+    if (hint.lengthSq() < 1e-8) hint.set(1, 0, 0).addScaledVector(_u, -_u.x);
+    hint.normalize();
     const pl = _pole.length(), k = clamp((pl / La - 0.05) / 0.2, 0, 1); // a nearly straight limb has no reliable bend side: keep the last one and ease to the new
     if (pl > 1e-6) _pole.multiplyScalar(1 / pl); else _pole.copy(hint);
     _pole.multiplyScalar(k).addScaledVector(hint, 1 - k); if (_pole.lengthSq() < 1e-8) _pole.copy(hint); _pole.normalize(); hint.copy(_pole);
@@ -538,13 +554,14 @@ export class ClipLayer {
     _kn2.copy(_hip).addScaledVector(_u, a).addScaledVector(_pole, h);
     th.getWorldQuaternion(_wth); ca.getWorldQuaternion(_wca); ft.getWorldQuaternion(_wft);
     _s1.setFromUnitVectors(_v.subVectors(_knee, _hip).normalize(), _w.subVectors(_kn2, _hip).normalize());
-    _v.subVectors(_ank, _knee).applyQuaternion(_s1).add(_kn2).sub(_kn2).normalize(); // ankle direction after the thigh swing
+    _v.subVectors(_ank, _knee).applyQuaternion(_s1).normalize();
     _w.copy(_hip).addScaledVector(_u, d).sub(_kn2).normalize();
     _s2.setFromUnitVectors(_v, _w);
     _wth.premultiply(_s1); _wca.premultiply(_s1).premultiply(_s2);
     th.parent!.getWorldQuaternion(_pq); th.quaternion.copy(_pq.invert().multiply(_wth));
     ca.quaternion.copy(_pq.copy(_wth).invert().multiply(_wca));
-    ft.quaternion.copy(_pq.copy(_wca).invert().multiply(_wft));
+    // Soles stay level. Wrists follow the corrected forearm with their captured local bend.
+    if (lockOrientation) ft.quaternion.copy(_pq.copy(_wca).invert().multiply(_wft));
   }
 }
 

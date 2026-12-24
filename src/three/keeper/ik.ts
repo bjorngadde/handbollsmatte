@@ -3,7 +3,7 @@ import type { KeeperFrame } from '../types';
 import { CH } from './poses';
 import { D } from './skeleton';
 import { basisYZ, clamp, ikOpts, smooth, smoother, twoBone } from './math';
-import { contactFoot, contactHand } from './saves';
+import { blockFoot, blockHand, contactFoot, contactHand } from './saves';
 import { lookTarget } from './look';
 import { FX } from './fx';
 import type { KeeperBrain } from './brain';
@@ -14,17 +14,22 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE
 const _b2 = v();
 const _eu = new THREE.Euler(), _h = { y: 0, p: 0 };
 
-const _hint = [v(), v(), v(), v()];
-const _th = [0, 0], _ex = v(), _ez = v();
+const _ex = v(), _ez = v();
 /** Palm normal as a twist angle about the forearm: continuous (shortest-way) and held where the palm normal is parallel to the forearm. */
-function palmRef(i: number, y: THREE.Vector3, z: THREE.Vector3, qf: THREE.Quaternion, dt: number) {
+function palmRef(b: KeeperBrain, i: number, y: THREE.Vector3, z: THREE.Vector3, qf: THREE.Quaternion, dt: number, limit: boolean) {
+  const twist = b.palmTwist;
   _ex.set(1, 0, 0).applyQuaternion(qf); _ez.set(0, 0, 1).applyQuaternion(qf);
   _b2.copy(z).addScaledVector(y, -z.dot(y)); const l = _b2.length();
   if (l > 1e-4) {
-    const th = Math.atan2(_b2.dot(_ex), _b2.dot(_ez)); let d = th - _th[i]; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-    const m = dt > 0 ? 16 * dt : 9; _th[i] += clamp(d * smooth((l - 0.05) / 0.3), -m, m);
+    const th = Math.atan2(_b2.dot(_ex), _b2.dot(_ez)); let d = th - twist[i]; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+    const m = dt > 0 ? 16 * dt : 9; twist[i] += clamp(d * smooth((l - 0.05) / 0.3), -m, m);
   }
-  z.copy(_ez).multiplyScalar(Math.cos(_th[i])).addScaledVector(_ex, Math.sin(_th[i]));
+  // Anna's neutral palm is a quarter turn from the elbow hinge. Limit
+  // pronation/supination and put most of the roll on the forearm.
+  const neutral = (i ? 1 : -1) * Math.PI / 2;
+  if (limit) twist[i] = clamp(twist[i], neutral - 1.55, neutral + 1.55);
+  z.copy(_ez).multiplyScalar(Math.cos(twist[i])).addScaledVector(_ex, Math.sin(twist[i]));
+  if (limit) b.sk.el[i].rotateY((twist[i] - neutral) * 0.65);
 }
 
 /** Pose channels -> procedural joints: spine, head (+ eye look-at), two-bone IK for arms and legs, save-contact overrides. */
@@ -61,6 +66,11 @@ export function applyRig(b: KeeperBrain, dt: number, f?: KeeperFrame) {
   sk.pelvis.getWorldQuaternion(_q4); // pelvis world rotation
   const s = b.t - b.shotT, pl = b.plan;
   const inSave = pl && (b.phase === 'air' || b.phase === 'crouch' || b.phase === 'land');
+  const blocking = pl && b.phase === 'block' && s >= pl.tPush;
+  if (blocking && !b.reachStarted) {
+    for (let i = 0; i < 2; i++) sk.wr[i].getWorldPosition(b.handStart[i]);
+    b.reachStarted = true;
+  }
   // ---- arms ----
   for (let i = 0; i < 2; i++) {
     const h = i ? CH.hp1 : CH.hp0, q = i ? CH.hq1 : CH.hq0, l = i ? CH.hl1 : CH.hl0;
@@ -68,7 +78,13 @@ export function applyRig(b: KeeperBrain, dt: number, f?: KeeperFrame) {
     _c.set(o[h], o[h + 1], o[h + 2]).applyMatrix4(pelM); // hand target
     if (b.armScale !== 1) _c.sub(_b).multiplyScalar(b.armScale).add(_b);
     let wC = 0;
-    if (pl && inSave && contactHand(pl, i, _d)) {
+    if (blocking && blockHand(pl, i, _d)) {
+      // Even if she reads it late, let the arm complete its swing at human speed.
+      const duration = Math.max(pl.tC - pl.tPush - 0.025, 0.13 + 0.09 * b.handStart[i].distanceTo(_d));
+      const u = smooth((s - pl.tPush) / duration);
+      _e.lerpVectors(b.handStart[i], _d, u);
+      _c.lerp(_e, 1 - smooth((s - pl.tPush - duration - 0.05) / 0.23));
+    } else if (pl && inSave && contactHand(pl, i, _d)) {
       const t0 = pl.tPush - 0.06, tEnd = pl.tC - 0.02;
       if (s >= t0) {
         if (!b.reachStarted && (i === 0 || FX.ik)) { b.reachStarted = true; b.handStart[0].copy(b.handW[0]); b.handStart[1].copy(b.handW[1]); b.footStart[0].copy(b.footW[0]); b.footStart[1].copy(b.footW[1]); }
@@ -81,7 +97,7 @@ export function applyRig(b: KeeperBrain, dt: number, f?: KeeperFrame) {
     if (FX.feet) _c.y = Math.max(_c.y, 0.04);
     b.handW[i].copy(_c);
     _e.set(o[l], o[l + 1], o[l + 2]).transformDirection(pelM);
-    twoBone(_b, _c, _e, D.upper, D.fore, _q, _q2, _f, _hint[i]);
+    twoBone(_b, _c, _e, D.upper, D.fore, _q, _q2, _f, b.bendHints[i]);
     // _q: upper bone world rot, _q2: forearm world rot, _f: elbow world pos
     sk.chest.getWorldQuaternion(_q3); _q3.invert();
     sk.sh[i].quaternion.copy(_q3).multiply(_q);
@@ -89,8 +105,10 @@ export function applyRig(b: KeeperBrain, dt: number, f?: KeeperFrame) {
     // hand orientation: fingers continue the forearm, palm normal from the pose
     if (FX.ik) _g.set(0, 1, 0).applyQuaternion(_q2); else _g.subVectors(_c, _f).normalize().negate();
     _a.set(o[q], o[q + 1], o[q + 2]).transformDirection(pelM);
-    if (FX.ik) palmRef(i, _g, _a, _q2, dt);
+    const limit = b.style === 'anna' && !!f;
+    if (FX.ik) palmRef(b, i, _g, _a, _q2, dt, limit);
     basisYZ(_q3, _g, _a);
+    if (FX.ik && limit) _q2.copy(_q).multiply(sk.el[i].quaternion);
     sk.wr[i].quaternion.copy(_q2).invert().multiply(_q3);
   }
   sk.root.updateMatrixWorld(true);
@@ -112,17 +130,18 @@ export function applyRig(b: KeeperBrain, dt: number, f?: KeeperFrame) {
       }
     }
     _c.lerp(_d, clamp(w, 0, 1));
+    const lift = blocking ? blockFoot(pl, i, s, _c) : 0;
     if (FX.feet) _c.y = Math.max(_c.y, D.ankle * 0.95);
     b.footW[i].copy(_c);
     sk.hip[i].getWorldPosition(_b);
     _e.set(o[kp], o[kp + 1], o[kp + 2]).transformDirection(pelM);
-    twoBone(_b, _c, _e, D.thigh, D.shin, _q, _q2, undefined, _hint[2 + i]);
+    twoBone(_b, _c, _e, D.thigh, D.shin, _q, _q2, undefined, b.bendHints[2 + i]);
     sk.pelvis.getWorldQuaternion(_q3); _q3.invert();
     sk.hip[i].quaternion.copy(_q3).multiply(_q);
     sk.kn[i].quaternion.copy(_q).invert().multiply(_q2);
     // foot orientation: free = relative to pelvis, planted = yaw in the world
     _eu.set(o[fr], o[fr + 1], o[fr + 2], 'YXZ'); _q3.setFromEuler(_eu); _q3.premultiply(_q4);
-    _eu.set(FX.feet ? ft.pitch : 0, ft.yaw + o[fr + 1] * 0.2, 0, 'YXZ'); _q.setFromEuler(_eu);
+    _eu.set((FX.feet ? ft.pitch : 0) - 0.25 * lift, ft.yaw + o[fr + 1] * 0.2 + (i ? 0.35 : -0.35) * lift, 0, 'YXZ'); _q.setFromEuler(_eu);
     _q3.slerp(_q, clamp(w, 0, 1));
     sk.an[i].quaternion.copy(_q2).invert().multiply(_q3);
   }
