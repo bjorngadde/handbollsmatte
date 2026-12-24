@@ -8,7 +8,12 @@ import type { KeeperFrame, Mood, ShotPrediction } from '../types';
 import type { Level } from '../../questions';
 import { FX, setFx } from '../keeper/fx';
 import { motionMetrics, type MetricRun } from './motionMetrics';
+import { libraryFromJson, setClipLibrary, type PlayOpts } from '../character/clips';
+import { loadAnna } from '../keeper/anna';
 import { BALL_R, BALL_READY, CAM_HOME, GOAL_H, GOAL_HALF, GRAVITY, KEEPER_HOME, POST } from '../constants';
+
+// ?stopgap: BVH-retargeted clips served by the test harness (until clips.glb ships)
+if (new URLSearchParams(location.search).has('stopgap')) setClipLibrary(Promise.all([loadAnna(), fetch('/__stopgap/clips.json').then((r) => r.json())]).then(([g, j]) => libraryFromJson(g.scene, j)));
 
 type Ev = { kind: 'shot'; x: number; y: number; speed: number } | { kind: 'mood'; m: Mood } | null;
 const VIEWS: Record<string, [number[], number[], number?]> = {
@@ -146,16 +151,31 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       idle: (t: number) => { sim.paused = true; run(null, t); },
       auto: (a: boolean) => { sim.autoMood = a; },
       ctl: () => api.current,
+      clipNames: () => (A().clips() ? [...A().clips()!.lib.clips.keys()] : []),
+      /** pose the raw clip (all groups) at clip time t, in place */
+      clipAt: (name: string, t: number, o: PlayOpts = {}) => { sim.paused = true; const L = A().clips()!; L.anchor.x = 0; L.anchor.z = KEEPER_HOME.z; L.anchor.yaw = 0; L.play(name, { snap: true, blend: 0, hold: true, from: t, rate: 0, ...o }); A().update(1 / 60, frameFor()); },
+
       fx: (o: boolean | Partial<typeof FX>) => { setFx(o); return { ...FX }; },
       /** dev: scrub a scenario at 60 Hz and report max angular velocity per bone + foot slide while planted */
+      /** dev: per-frame foot jumps (> 4 cm) of a shot scenario, with the clip director's stage */
+      feetTrace: (x: number, y: number, T = 6.5) => {
+        sim.autoMood = false; sim.paused = true; reset(); const rig = A().rig()!, v = new THREE.Vector3(), out: string[] = [], prev = [new THREE.Vector3(), new THREE.Vector3()];
+        for (let i = 0; i < 60; i++) step(1 / 60);
+        sim.ev = { kind: 'shot', x, y, speed: 12 }; fire(x, y, 12, A());
+        for (let i = 0; i < Math.round(T * 60); i++) {
+          step(1 / 60); const d = A().clipDir(), L = A().clips();
+          ['foot_l', 'foot_r'].forEach((n, k) => { rig.bone(n).getWorldPosition(v); const j = v.distanceTo(prev[k]); if (i > 0 && j > 0.04) out.push(`${i}:${n}:${(j * 100).toFixed(0)}cm stage=${d?.stageName} ph=${A().brain().phase} lock=${L?.footLocked(k)}`); prev[k].copy(v); });
+        }
+        sim.autoMood = true; reset(); return out;
+      },
       metrics: (names?: string[]) => {
         const SC: Record<string, [Ev, number]> = {
           save1: [{ kind: 'shot', x: 0.15, y: 1.3, speed: 12 }, 3.4], save2: [{ kind: 'shot', x: 0, y: 0.3, speed: 12 }, 3.4], save3: [{ kind: 'shot', x: -0.8, y: 1.0, speed: 12 }, 3.4], save4: [{ kind: 'shot', x: 1.3, y: 1.9, speed: 12 }, 3.4],
-          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8],
+          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], diveLow: [{ kind: 'shot', x: 1.3, y: 0.3, speed: 12 }, 6.5], diveHi: [{ kind: 'shot', x: -1.4, y: 1.6, speed: 12 }, 6.5], diveLowL: [{ kind: 'shot', x: -1.3, y: 0.25, speed: 12 }, 6.5], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8],
         };
         const out: Record<string, MetricRun> = {}; sim.autoMood = false; sim.paused = true;
         for (const n of names ?? Object.keys(SC)) {
-          const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain());
+          const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain(), 50, (i) => !!A().clips()?.footLocked(i));
           reset(); for (let i = 0; i < 60; i++) { step(1 / 60); m.sample(1 / 60, false); } // settle (not measured)
           m.reset(); sim.ev = ev; if (ev?.kind === 'mood') sim.mood = ev.m; if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
           for (let i = 0; i < Math.round(T * 60); i++) { step(1 / 60); m.sample(1 / 60, true); }

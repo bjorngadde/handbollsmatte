@@ -8,6 +8,10 @@ import type { BallPhase, ShooterFrame, ShotResult } from '../types';
 import type { KeeperBrain } from '../keeper/brain';
 import { BALL_R, GRAVITY, GOAL_H, GOAL_HALF, SHOOTER_SPOT } from '../constants';
 
+import { libraryFromJson, setClipLibrary } from '../character/clips';
+import { loadAnna } from '../keeper/anna';
+if (new URLSearchParams(location.search).has('stopgap')) setClipLibrary(Promise.all([loadAnna(), fetch('/__stopgap/clips.json').then((r) => r.json())]).then(([g, j]) => libraryFromJson(g.scene, j)));
+
 const VIEWS: Record<string, [number[], number[], number]> = {
   third: [[0.75, 2.0, 10.3], [0, 0.85, 0], 45],
   hand: [[0.9, 1.75, 8.7], [0.1, 1.6, 7.75], 22],

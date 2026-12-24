@@ -72,6 +72,8 @@ export class KeeperBrain {
   readonly caps: Capsule[] = [];
   readonly prevMid: THREE.Vector3[] = [];
 
+  /** a captured landing / get-up clip owns the body: the brain waits in 'land' (see clipdir.ts) */
+  clipBusy = false;
   moodVar = 0; moodBig = false; lockVar = false; lastVar: Record<string, number> = {};
 
   constructor(readonly sk: Skeleton, seed = 7, readonly style: 'cartoon' | 'anna' = 'cartoon') {
@@ -157,7 +159,7 @@ export class KeeperBrain {
         const pl = this.plan!; kappa = 1.6; plantGoal = FX.feet && !ground(pl) ? 1 : 0; lateralFree = false;
         savePose(pl, 'land', 0, this.goal);
         this.vx -= Math.sign(this.vx) * Math.min(Math.abs(this.vx), 13 * dt);
-        if (this.t - this.landT > recTimes(pl).hold) { this.phase = 'recover'; this.recT = this.t; }
+        if (this.t - this.landT > recTimes(pl).hold && !this.clipBusy) { this.phase = 'recover'; this.recT = this.t; }
         break;
       }
       case 'recover': {
@@ -211,6 +213,14 @@ export class KeeperBrain {
   }
   /** how strongly the follow-through springs act (not on scripted mood poses, which already have their own timing) */
   private secW(moodOn: boolean) { return moodOn ? 0.5 : 1; }
+  /** the clip got her back on her feet: pose channels snap to the ready stance (the layer fades out over them) and the feet are planted where the clip left them */
+  standUp(x: number, z: number, feet: THREE.Vector3[]) {
+    this.x = x; this.z = z; this.vx = 0; this.y = 0; this.clipBusy = false;
+    for (let i = 0; i < N_CH; i++) { this.pos[i] = READY[i]; this.vel[i] = 0; this.goalS[i] = READY[i]; }
+    this.phase = 'ready'; this.tx = 0; this.nextWander = this.t + 0.6;
+    for (let i = 0; i < 2; i++) this.footW[i].copy(feet[i]);
+    this.plantGoal = 1; this.plantW.x = 1; plantFeet(this);
+  }
   land() {
     const vin = Math.abs(this.vy);
     this.phase = 'land'; this.landT = this.t; this.y = 0; this.vy = 0;

@@ -104,6 +104,9 @@ export class CharacterRig {
     this.hair = new HairSway(B('head'), this.mats.sway, scale);
   }
 
+  /** real spring_hair bones drive the ponytail: the shader sway steps aside */
+  hairBones = false;
+  setHairBones(on: boolean) { this.hairBones = on; if (on) this.mats.sway.value.set(0, 0, 0); }
   setKit(kit: Kit) { this.mats.setKit(kit); }
   bone(n: string) { return this.bones.get(n)!; }
   private eu = new THREE.Euler();
@@ -144,7 +147,7 @@ export class CharacterRig {
       this.setWorld(c.bone, qb.copy(qa).multiply(w3).multiply(c.rel));
     }
     grp('limb');
-    this.hair.update(dt);
+    if (!this.hairBones) this.hair.update(dt);
     for (const f of this.fingers) {
       const c = clamp(f.hand ? fist1 : fist0, 0, 1), p = clamp(f.hand ? pt1 : pt0, 0, 1);
       const fist = f.kind === 'index' ? c * (1 - p) : Math.max(c, p * 0.95), nat = f.kind === 'index' ? 0.2 * (1 - p * 0.8) : 0.2;

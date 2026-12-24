@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Kit } from '../../keepers';
 import type { KeeperApi, KeeperFrame } from '../types';
@@ -12,9 +12,12 @@ import { useQuality } from '../quality';
 import { loadAnna, annaDims, ANNA_SCALE } from './anna';
 import { CharacterRig } from '../character/rig';
 import { fitColliders } from './colliders';
+import { KeeperClips } from './clipdir';
+import { ClipLayer, clipLibrary, type ClipLibrary } from '../character/clips';
+import { CharacterPhysics } from '../physics/characterPhysics'; // physics layer: spring bones + hit reactions
 
 /** KeeperApi plus lab/debug extras. */
-export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): CharacterRig | null; }
+export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): CharacterRig | null; clips(): ClipLayer | null; clipDir(): KeeperClips | null; phys(): CharacterPhysics | null; }
 export type Character = 'anna' | 'cartoon';
 
 const urlChar = (): Character | null => { try { const c = new URLSearchParams(location.search).get('char'); return c === 'cartoon' || c === 'anna' ? c : null; } catch { return null; } };
@@ -43,6 +46,12 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
 
   const rig = useMemo(() => (mode === 'anna' ? new CharacterRig(gltf!.scene, sk, kitRef.current, ANNA_SCALE) : null), [mode, gltf, sk]);
   useEffect(() => () => rig?.dispose(), [rig]);
+  const [lib, setLib] = useState<ClipLibrary | null>(null);
+  useEffect(() => { let on = true; clipLibrary().then((l) => on && setLib(l)); return () => { on = false; }; }, []);
+  const layer = useMemo(() => (rig && lib ? new ClipLayer(rig, lib) : null), [rig, lib]);
+  const dir = useMemo(() => (layer ? new KeeperClips(layer, body.brain) : null), [layer, body]);
+  const phys = useMemo(() => (rig ? new CharacterPhysics(rig) : null), [rig]);
+  const ballVel = useMemo(() => new THREE.Vector3(), []); // ball velocity at the start of the frame = just before a contact in this frame
   const vis = useRef<Visuals | null>(null);
   useLayoutEffect(() => {
     if (mode !== 'cartoon') return;
@@ -53,20 +62,22 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
 
   useImperativeHandle(ref, () => ({
     update(dt: number, f: KeeperFrame) {
-      const b = brain.current; b.update(dt, f);
-      if (rig) { rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
+      const b = brain.current; b.update(dt, f); if (f.ball?.vel) ballVel.copy(f.ball.vel);
+      if (rig) { if (dir) { dir.b === b || (dir.b = b); dir.pre(dt); } rig.stable = FX.ik; rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); layer?.update(dt); phys?.update(dt); fitColliders(b, rig, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
       else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
     },
     colliders: () => brain.current.caps,
     shot: (p) => brain.current.shot(p),
-    touched: (e) => brain.current.touched(e),
+    touched: (e) => { brain.current.touched(e); phys?.hit(e.point, ballVel, e.part); },
     outcome: (r) => brain.current.outcome(r),
     headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
     root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
-    reset: (seed = 7) => { brain.current = new KeeperBrain(sk, seed, mode); },
+    reset: (seed = 7) => { dir?.reset(); brain.current = new KeeperBrain(sk, seed, mode); if (dir) dir.b = brain.current; phys?.reset(); },
     brain: () => brain.current,
     rig: () => rig,
-  }), [sk, rig, mode]);
+    phys: () => phys,
+    clips: () => layer, clipDir: () => dir,
+  }), [sk, rig, mode, phys, layer]);
 
   if (import.meta.env.DEV) (window as unknown as { __keeperBrain?: () => KeeperBrain }).__keeperBrain = () => brain.current;
   return (
