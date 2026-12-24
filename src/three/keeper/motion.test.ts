@@ -21,10 +21,10 @@ const plan = (x, y, speed = 12, level = LEVEL.svar) => {
 };
 
 test('contact is interpolated between prediction samples', () => {
-  const path = Array.from({ length: 31 }, (_, i) => new Vector3(i / 30, 1, 7.25 - i * 0.25));
+  const path = Array.from({ length: 31 }, (_, i) => new Vector3(i / 60, 1, 7.25 - i * 0.25)); // within her reach (plan caps it)
   const p = planSave(path, true, 0.2, 0, 0, 0.6, LEVEL.svar, 0, () => 0, 'anna');
   assert.ok(Math.abs(p.tC - 24.4 / 60) < 1e-8);
-  assert.ok(p.P.distanceTo(new Vector3(24.4 / 30, 1, 1.15)) < 1e-8);
+  assert.ok(p.P.distanceTo(new Vector3(24.4 / 60, 1, 1.15)) < 1e-8);
   assert.equal(planSave(path, true, 0.5, 0, 0, 0.6, LEVEL.svar, 0, () => 0, 'anna'), null);
 });
 
