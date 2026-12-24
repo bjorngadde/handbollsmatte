@@ -42,10 +42,19 @@ export interface QualityConfig {
   people: { rows: number; halfWidth: number; fill: number } | null; // detailed low-poly spectators in the first rows behind the goal (needs crowd.glb)
 }
 const CONFIG: Record<Quality, QualityConfig> = {
-  high: { dprMax: 2, shadowMap: 2048, reflector: 768, reflectorBlur: [260, 80], crowd: 0.35, crowdArms: true, post: true, msaa: 4, bloom: true, ao: false, haze: true, floorTex: 4096, flashes: 320, flares: true, dof: true, impostors: 1.0, people: { rows: 5, halfWidth: 9, fill: 0.75 } },
+  high: { dprMax: 2, shadowMap: 2048, reflector: 512, reflectorBlur: [200, 60], crowd: 0.35, crowdArms: true, post: true, msaa: 4, bloom: true, ao: false, haze: true, floorTex: 4096, flashes: 320, flares: true, dof: true, impostors: 1.0, people: { rows: 5, halfWidth: 9, fill: 0.75 } },
   medium: { dprMax: 1.5, shadowMap: 1536, reflector: 384, reflectorBlur: [140, 40], crowd: 0.3, crowdArms: true, post: true, msaa: 2, bloom: true, ao: false, haze: true, floorTex: 2048, flashes: 200, flares: false, dof: true, impostors: 0.8, people: { rows: 3, halfWidth: 8, fill: 0.7 } },
   low: { dprMax: 1.25, shadowMap: 1024, reflector: 0, reflectorBlur: [0, 0], crowd: 0.2, crowdArms: false, post: false, msaa: 0, bloom: false, ao: false, haze: false, floorTex: 2048, flashes: 50, flares: false, dof: false, impostors: 0.3, people: null },
 };
+// dev A/B for profiling: ?off=refl,shadow,post,bloom,flashes switches those features off in any tier
+const OFF = (new URLSearchParams(location.search).get('off') ?? '').split(',');
+if (OFF[0]) for (const c of Object.values(CONFIG)) {
+  if (OFF.includes('refl')) c.reflector = 0;
+  if (OFF.includes('shadow')) c.shadowMap = 0;
+  if (OFF.includes('post')) c.post = false;
+  if (OFF.includes('bloom')) c.bloom = false;
+  if (OFF.includes('flashes')) c.flashes = 0;
+}
 export const qualityConfig = (q: Quality) => CONFIG[q];
 export const useQualityConfig = () => CONFIG[useQuality()];
 
