@@ -96,7 +96,7 @@ const lastPost = new Map();
 setInterval(() => { const cut = Date.now() - POST_INTERVAL_MS; for (const [k, t] of lastPost) if (t < cut) lastPost.delete(k); }, 60_000).unref();
 
 // ---------- static files ----------
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.glb': 'model/gltf-binary' };
 const cache = new Map(); // path -> { body, gz, type }
 
 async function staticFile(req, res, pathname) {
@@ -111,7 +111,9 @@ async function staticFile(req, res, pathname) {
     cache.set(file, entry);
   }
   const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
-  res.writeHead(200, { ...SECURITY, 'Content-Type': entry.type, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) });
+  // built models carry a content hash in their name (anna-3fA9c1.glb): cache them for good
+  const cacheControl = /-[\w-]{8}\.glb$/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache';
+  res.writeHead(200, { ...SECURITY, 'Content-Type': entry.type, 'Cache-Control': cacheControl, Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) });
   res.end(req.method === 'HEAD' ? undefined : gzip ? entry.gz : entry.body);
 }
 

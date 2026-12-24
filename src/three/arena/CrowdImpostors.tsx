@@ -74,7 +74,7 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
   g.setAttribute('aVar', new THREE.InstancedBufferAttribute(new Float32Array(vr), 1));
   const mat = new THREE.ShaderMaterial({
     fog: true, side: THREE.DoubleSide,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMask: { value: null }, uLight: { value: null }, uQuad: { value: new THREE.Vector4(atlas.halfW, atlas.y0, atlas.y1, atlas.n) }, uAmb: { value: 0.9 }, uKey: { value: 1.1 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMask: { value: null }, uLight: { value: null }, uQuad: { value: new THREE.Vector4(atlas.halfW, atlas.y0, atlas.y1, atlas.n) }, uAmb: { value: 1.1 }, uKey: { value: 1.3 } }]),
     vertexShader: `attribute vec3 aShirt; attribute vec4 aRand; attribute float aVar;
       uniform vec4 uQuad; uniform float uTime, uTension; uniform vec4 uJump, uSave; uniform vec3 uOoh;
       varying vec2 vUv; varying vec3 vShirt, vSkin, vHair; varying float vK;
@@ -96,7 +96,7 @@ export function buildImpostors(atlas: Atlas, fill: number, hero: PeopleZone | nu
         float pose = cheer > 0.3 ? 1.0 : 0.0;
         vec2 a = position.xy;
         vec3 toCam = cameraPosition - ip; toCam.y = 0.0;
-        vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
+        vec3 right = vec3(toCam.z, 0.0, -toCam.x); float rl = length(right); right = rl > 1e-4 ? right / rl : vec3(1.0, 0.0, 0.0);
         float y = mix(uQuad.y, uQuad.z, a.y), x = (a.x - 0.5) * 2.0 * uQuad.x;
         x += (sin(uTime * 1.7 + ph) * 0.02 + lean * 0.5) * clamp(y + 0.4, 0.0, 2.0) * 0.5 + sin(uTime * 9.0 + ph) * 0.03 * cheer * max(y, 0.0) * 0.5; // sway, ooh lean, arm wave
         vec3 wp = ip + right * x * sc + vec3(0.0, (y * sc) + bob + hop, 0.0);

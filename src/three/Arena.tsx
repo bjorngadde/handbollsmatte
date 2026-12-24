@@ -74,6 +74,8 @@ function Boards({ led, mat }: { led: LedSet; mat: THREE.MeshBasicMaterial }) {
   );
 }
 
+// dev: ?dt=0.033 steps the arena clock per rendered frame, in lock-step with Court3D's fixed-step game time
+const FIXED_DT = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('dt')) || 0 : 0;
 const ledMode = { idle: 0, goal: 1, save: 2 } as const;
 
 const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
@@ -89,7 +91,9 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
   // The crowd lives on layer 1 so the floor reflection (layer 0 only) skips thousands of people; the main camera sees both.
   useEffect(() => { camera.layers.enable(1); }, [camera]);
 
-  useImperativeHandle(ref, () => ({
+  const clock = useRef(0);
+  const api = useRef<ArenaApi | null>(null);
+  useImperativeHandle(ref, () => (api.current = {
     react(kind) {
       const t = u.uTime.value, s = st.current;
       if (kind === 'goal' || kind === 'corner') {
@@ -107,9 +111,12 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
     setTension(v) { st.current.target = Math.min(1, Math.max(0, v)); },
   }), [u, fu]);
 
+  // dev hook: window.__arena.react('goal') / .setTension(1)
+  useEffect(() => { (window as unknown as { __arena: unknown }).__arena = { react: (k: Parameters<ArenaApi['react']>[0]) => api.current?.react(k), setTension: (v: number) => api.current?.setTension(v) }; });
+
   useFrame((state, dtRaw) => {
-    const dt = Math.min(dtRaw, 0.1), s = st.current;
-    u.uTime.value = fu.uTime.value = state.clock.elapsedTime;
+    const dt = FIXED_DT || Math.min(dtRaw, 0.1), s = st.current;
+    clock.current += FIXED_DT || dtRaw; u.uTime.value = fu.uTime.value = clock.current;
     s.tension += (s.target - s.tension) * Math.min(1, dt * 2.2);
     u.uTension.value = s.tension;
     // LED boards: scroll the idle strip; flash mode swaps the map and pulses
