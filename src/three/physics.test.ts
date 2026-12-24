@@ -74,3 +74,11 @@ test('a bounce shot (studsskott) goes in', () => {
   assert.ok(all.some((e) => e.type === 'floor'));
   assert.equal(r, 'goal');
 });
+test('a keeper parry onto the post and out is a save, not a post', () => {
+  const j = new ShotJudge(), b = { pos: new THREE.Vector3(1.4, 1, 0.3), vel: new THREE.Vector3(3, 0, -4), spin: new THREE.Vector3() }, P = new THREE.Vector3();
+  assert.equal(j.feed([{ type: 'keeper', point: P, part: 'arm', speed: 10 }], b, PHYS_DT), null);
+  assert.equal(j.feed([{ type: 'post', point: P, speed: 5 }], b, PHYS_DT), null);
+  b.vel.set(3, 0, 2); b.pos.z = 0.4; // bounces back out
+  let r = null; for (let i = 0; i < 200 && !r; i++) r = j.feed([], b, PHYS_DT);
+  assert.equal(r, 'save');
+});

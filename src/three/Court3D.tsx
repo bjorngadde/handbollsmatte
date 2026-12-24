@@ -175,6 +175,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
         g.events.length = 0;
         stepBall(g.sim, PHYS_DT, cols, g.events);
         for (const e of g.events) {
+          console.error('EVT', e.type, (e as any).part ?? '', e.point.toArray().map((v) => v.toFixed(2)).join(','), g.sim.vel.toArray().map((v) => v.toFixed(1)).join(',')); // TEMP
           if (e.type === 'post' || e.type === 'bar') { goal.current?.ring(e.point, e.speed); if (e.speed > 1.5) sfx.post(); d.bump(Math.min(0.5, e.speed / 30)); }
           else if (e.type === 'keeper') { kp?.touched({ point: e.point, part: e.part }); arenaSfx.thud(e.speed); }
           else if (e.type === 'floor' && e.speed > 1) arenaSfx.thud(e.speed * 0.6);

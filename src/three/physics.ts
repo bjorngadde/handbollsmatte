@@ -239,13 +239,13 @@ export class ShotJudge {
       if (e.type === 'keeper' && this.keeperT < 0) this.keeperT = this.t;
       else if ((e.type === 'post' || e.type === 'bar') && this.postT < 0) this.postT = this.t;
       else if (e.type === 'floor' && ball.pos.z > 0 && this.keeperT < 0 && this.postT < 0) this.bounces++;
-      else if (e.type === 'wide') return fin(this.postT >= 0 ? 'post' : this.keeperT >= 0 ? 'save' : 'miss');
+      else if (e.type === 'wide') return fin(this.keeperT >= 0 ? 'save' : this.postT >= 0 ? 'post' : 'miss'); // a parry onto the post is still a save
     }
     const v = ball.vel, p = ball.pos;
     const sinceP = this.postT >= 0 ? this.t - this.postT : 0, sinceK = this.keeperT >= 0 ? this.t - this.keeperT : 0;
     if (this.postT >= 0) {
       // rattling in is only possible while it still moves towards the goal
-      if (sinceP > 0.5 || (sinceP > 0.12 && v.z > 0.3 && p.z > 0.1)) return fin('post');
+      if (sinceP > 0.5 || (sinceP > 0.12 && v.z > 0.3 && p.z > 0.1)) return fin(this.keeperT >= 0 ? 'save' : 'post');
       return null;
     }
     if (this.keeperT >= 0) {
