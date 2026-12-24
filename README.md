@@ -43,7 +43,10 @@ publicerar `dist/` någon annanstans måste ta med `.glb`-filerna.
 - `physics.ts` bollens flykt (luftmotstånd, skruv, studs), stolpar, nät och domaren (`ShotJudge`); `flick.ts` svep → skott
 - `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör. Hon läser
   skottet: siktar man länge (från ca 1 s) blir hon snabbare och träffsäkrare och kliver in i skottlinjen, och säger
-  till. Räddningsprocent per nivå och sikttid: `AIM=1.5 ANNA=1` med `keeper/reach.test.ts`
+  till. Hon fångar bollen när båda händerna kommer runt den (`keeper/grip.ts`), annars styr hon den.
+  Räddningsprocent mäts i målvaktslabbet med riktiga ben och kolliderare: `window.__lab.sweep('medel', 200)` på
+  `/lab.html?scene=keeper` (`keeper/reach.test.ts` är en snabbare grovtest av den procedurella målvakten, `AIM=1.5`
+  simulerar sikttid)
 - `Goal.tsx` + `net.ts` målet och nätet (tygsimulering), `Ball.tsx` bollen, `arena/` + `Arena.tsx` hallen och publiken
 - `Stage.tsx` ljus, `Effects.tsx` efterbehandling, `quality.ts` kvalitetsnivåer (`?q=low|medium|high`, sänks automatiskt om det går trögt)
 

@@ -15,10 +15,19 @@ import { fitColliders } from './colliders';
 import { KeeperLimits } from './limits';
 import { KeeperClips } from './clipdir';
 import { ClipLayer, clipLibrary, type ClipLibrary } from '../character/clips';
+import { HandGrip } from '../character/handgrip';
 import { CharacterPhysics } from '../physics/characterPhysics'; // physics layer: spring bones + hit reactions
+import { canGrip, holdPoint } from './grip';
 
 /** KeeperApi plus lab/debug extras. */
-export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): CharacterRig | null; clips(): ClipLayer | null; clipDir(): KeeperClips | null; phys(): CharacterPhysics | null; }
+export interface KeeperHandle extends KeeperApi {
+  /** Can she hold the ball (both palms on it, or gathering it on a later touch)? Then she catches it instead of parrying. */
+  grip(ball: THREE.Vector3, speed: number, touches?: number): boolean;
+  /** Where the ball she holds sits now (`prev` = where it was). */
+  hold(prev: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
+  /** The game tells her each frame whether she holds the ball (and where), or null: for her hands and fingers. */
+  holding(ball: THREE.Vector3 | null): void;
+  reset(seed?: number): void; brain(): KeeperBrain; rig(): CharacterRig | null; clips(): ClipLayer | null; clipDir(): KeeperClips | null; phys(): CharacterPhysics | null; }
 export type Character = 'anna' | 'cartoon';
 
 const urlChar = (): Character | null => { try { const c = new URLSearchParams(location.search).get('char'); return c === 'cartoon' || c === 'anna' ? c : null; } catch { return null; } };
@@ -53,6 +62,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   const dir = useMemo(() => (layer ? new KeeperClips(layer, body.brain) : null), [layer, body]);
   const limits = useMemo(() => rig ? new KeeperLimits(rig) : null, [rig]);
   const phys = useMemo(() => (rig ? new CharacterPhysics(rig) : null), [rig]);
+  const grip = useMemo(() => (rig ? new HandGrip(rig) : null), [rig]); // hands that wrap the ball
   const ballVel = useMemo(() => new THREE.Vector3(), []); // ball velocity at the start of the frame = just before a contact in this frame
   const vis = useRef<Visuals | null>(null);
   useLayoutEffect(() => {
@@ -72,6 +82,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
         layer?.update(dt);
         phys?.update(dt);
         if (FX.ik) limits?.apply(dt); else limits?.reset();
+        if (grip) { const hb = b.heldBall; if (hb) grip.holdBall(hb, 1); dir?.openHands(grip); grip.apply(dt); }
         dir?.post();
         fitColliders(b, rig, dt);
         rig.setFace(b.face, b.eyeYaw, b.eyePitch);
@@ -80,6 +91,9 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
     colliders: () => brain.current.caps,
     shot: (p) => brain.current.shot(p),
     touched: (e) => { brain.current.touched(e); phys?.hit(e.point, ballVel, e.part); },
+    grip: (ball, speed, touches) => !!rig && canGrip(rig, ball, speed, touches),
+    hold: (prev, out) => (rig ? holdPoint(rig, prev, out) : out.copy(prev)),
+    holding: (ball) => { const b = brain.current; if (ball) (b.heldBall ??= new THREE.Vector3()).copy(ball); else b.heldBall = null; },
     outcome: (r) => brain.current.outcome(r),
     headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
     root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
@@ -88,9 +102,9 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
     rig: () => rig,
     phys: () => phys,
     clips: () => layer, clipDir: () => dir,
-  }), [sk, rig, mode, phys, layer, limits, dir]);
+  }), [sk, rig, mode, phys, layer, limits, dir, grip]);
 
-  if (import.meta.env.DEV) { const w = window as unknown as { __keeperBrain?: () => KeeperBrain; __keeperLayer?: () => ClipLayer | null; __keeperDir?: () => KeeperClips | null }; w.__keeperBrain = () => brain.current; w.__keeperLayer = () => layer; w.__keeperDir = () => dir; (w as unknown as { __keeperPhys?: () => unknown }).__keeperPhys = () => phys; }
+  if (import.meta.env.DEV) { const w = window as unknown as { __keeperBrain?: () => KeeperBrain; __keeperLayer?: () => ClipLayer | null; __keeperDir?: () => KeeperClips | null }; w.__keeperBrain = () => brain.current; w.__keeperLayer = () => layer; w.__keeperDir = () => dir; (w as unknown as { __keeperGrip?: () => HandGrip | null }).__keeperGrip = () => grip; (w as unknown as { __keeperPhys?: () => unknown }).__keeperPhys = () => phys; }
   return (
     <>
       <primitive object={sk.root} />

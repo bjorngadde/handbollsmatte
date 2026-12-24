@@ -81,6 +81,7 @@ export class KeeperBrain {
   moodVar = 0; moodBig = false; lockVar = false; lastVar: Record<string, number> = {};
   capturedMood: Mood = 'idle';
   exactRead = false; // Keeper lab only. Keep the reaction delay and physical limits.
+  heldBall: THREE.Vector3 | null = null; // set by the game while she holds a caught ball (world position)
   watchT = 0; // s she has watched the shooter line up this ball
   read = 0; // 0..1: how well she has read the coming shot (see readAfter)
 
@@ -168,6 +169,8 @@ export class KeeperBrain {
       }
       case 'block': {
         const pl = this.plan!;
+        // eyes on the ball: in the last ~0.2 s before contact her hands home in from her guess towards the real ball
+        if (pl.P0 && pl.Pt && pl.track) pl.P.lerpVectors(pl.P0, pl.Pt, pl.track * smooth((s - pl.tC + 0.22) / 0.17));
         lateralFree = false; kappa = 1.65;
         // Take a short step into the line of the shot, then let the trailing foot catch up.
         const duration = Math.max(0.24, pl.tC - pl.tPush);

@@ -13,11 +13,12 @@ export interface LevelParams {
   wrong: number; // chance he first leans the wrong way on a clearly one-sided shot, then corrects late
   flinch: number; // chance of a comedic flinch on a shot near his body
   readK: number; // how much a long aim lets him read the shot (0..1): easy keeps the corners open even then
+  track: number; // in the last instant his hands home in on the real ball: share of his read error he corrects (0..1)
 }
 export const LEVEL: Record<Level, LevelParams> = {
-  latt: { react: 0.27, shuffle: 1.7, dive: 1.0, jump: 3.0, reach: 0.35, err: 0.6, wrong: 0.18, flinch: 0.12, readK: 0.45 },
-  medel: { react: 0.21, shuffle: 2.3, dive: 2.0, jump: 3.5, reach: 0.5, err: 0.42, wrong: 0.12, flinch: 0.04, readK: 0.6 },
-  svar: { react: 0.17, shuffle: 3.0, dive: 1.8, jump: 4.0, reach: 0.5, err: 0.25, wrong: 0.05, flinch: 0, readK: 0.75 },
+  latt: { react: 0.27, shuffle: 1.7, dive: 1.0, jump: 3.0, reach: 0.2, err: 0.95, wrong: 0.18, flinch: 0.06, readK: 0.45, track: 0.7 },
+  medel: { react: 0.21, shuffle: 2.3, dive: 1.1, jump: 3.5, reach: 0.12, err: 0.75, wrong: 0.12, flinch: 0.04, readK: 0.6, track: 0.75 },
+  svar: { react: 0.17, shuffle: 3.0, dive: 1.3, jump: 4.0, reach: 0.14, err: 0.5, wrong: 0.05, flinch: 0, readK: 0.75, track: 0.75 },
 };
 /** he gets a touch better with each goal (capped at 10) */
 export const skillBoost = (goals: number) => Math.min(10, Math.max(0, goals)) / 10;
@@ -29,7 +30,7 @@ export const readAfter = (seconds: number) => { const k = clamp((seconds - READ_
 /** Skill once she has (partly) read the shot: quicker, a sharper read, no wrong-way lean or flinch, a bit more stretch. */
 export const withRead = (lp: LevelParams, read: number): LevelParams => read <= 0 ? lp : {
   ...lp, react: lp.react * (1 - 0.35 * read), err: lp.err * (1 - 0.65 * read), wrong: lp.wrong * (1 - read),
-  flinch: lp.flinch * (1 - read), reach: lp.reach + 0.2 * read, dive: lp.dive * (1 + 0.25 * read),
+  flinch: lp.flinch * (1 - read), reach: lp.reach + 0.2 * read, dive: lp.dive * (1 + 0.25 * read), track: Math.min(1, lp.track + 0.1 * read),
 };
 
 export type SaveType = 'flinch' | 'high' | 'sideHigh' | 'mid' | 'lowSide' | 'lowMid' | 'star';
@@ -43,6 +44,9 @@ export interface Plan {
   clip?: boolean; // a captured save clip drives the body (the brain's own dive physics is off)
   leg?: boolean; // open the near leg and cover the space above it with the same-side arm
   lateral: boolean; // a real dive (body goes horizontal) vs reaching in place
+  P0?: THREE.Vector3; // his first guess of the contact point (P drifts from this towards Pt as the ball arrives)
+  Pt?: THREE.Vector3; // where the ball really is at contact
+  track?: number; // share of the guess error he corrects in the last instant (LevelParams.track)
 }
 
 export const G = 9.81;
@@ -52,6 +56,8 @@ export const rampG = (tau: number) => (tau <= 0 ? 0 : tau < RAMP ? (tau * tau) /
 /** lateral reach of the limb that makes contact, from the root, at full stretch (m) */
 const REACH: Record<SaveType, number> = { flinch: 0, high: 0.25, mid: 0.42, sideHigh: 1.1, lowSide: 1.0, lowMid: 0.3, star: 0.8 };
 
+/** Late tracking is for balls she can get her body behind: full near her, gone by ~1 m out (corners stay honest). */
+const nearK = (dx: number) => { const k = clamp((dx - 0.45) / 0.5, 0, 1); return 1 - k * k * (3 - 2 * k); };
 const gauss = (rng: () => number) => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
 
 /**
@@ -95,7 +101,11 @@ export function planSave(path: THREE.Vector3[], onTarget: boolean, tNow: number,
     const leg = !lateral && P.y < 0.68 && distance > 0.32;
     const type = P.y >= 1.68 ? 'high' : distance > 0.55 ? (P.y < 0.8 ? 'lowSide' : 'sideHigh') : P.y < 0.8 ? 'lowMid' : 'mid';
     const vx = side * Math.min(lp.dive, Math.max(0, distance - 0.18) * 2);
-    return { type, side, P, tC, tPush, tLand: tC + 0.4, x0, vx, vy: 0, roll: 0, lateral, leg, wrong };
+    // how far to the side her hands can get from where she stands (the level's reach): she still goes for a ball
+    // beyond it (the dive is decided above), but her hands aim at the reachable point, so she falls short
+    const rMax = 0.75 + 0.9 * lp.reach + (rng() - 0.5) * 0.2; // ±10 cm from shot to shot, like a real keeper
+    P.x = clamp(P.x, x0 - rMax, x0 + rMax);
+    return { type, side, P, tC, tPush, tLand: tC + 0.4, x0, vx, vy: 0, roll: 0, lateral, leg, wrong, P0: P.clone(), Pt: new THREE.Vector3(Pt.x, Pt.y, plane), track: (wrong ? 0.5 : 1) * lp.track * nearK(Math.abs(Pt.x - x0)) };
   }
   const P = new THREE.Vector3(Pt.x + ex, clamp(Pt.y + ey, 0.05, 2.4), Pt.z);
   const dx = P.x - x0, side: 1 | -1 = dx >= 0 ? 1 : -1, adx = Math.abs(dx);

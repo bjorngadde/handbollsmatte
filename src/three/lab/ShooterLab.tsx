@@ -71,7 +71,7 @@ function Scene() {
     };
     const play = (name: string) => { reset(); sim.events = script(name); };
     const L = (window as any).__lab = {
-      sim, view, follow: (o: number[] | null) => { sim.follow = o; }, ctl: () => api.current, reset, play,
+      sim, view, cam: (p: number[], lk: number[], fov = 40) => { camera.position.set(p[0], p[1], p[2]); camera.lookAt(lk[0], lk[1], lk[2]); (camera as THREE.PerspectiveCamera).fov = fov; camera.updateProjectionMatrix(); }, follow: (o: number[] | null) => { sim.follow = o; }, ctl: () => api.current, reset, play,
       phase: (p: BallPhase) => { sim.phase = p; }, pull: (v: number, x?: number, y?: number) => { sim.pull = v; if (x !== undefined) sim.aim = new THREE.Vector3(x, y ?? 1, 0); },
       throw: doThrow, outcome: (r: ShotResult) => { A().outcome(r); sim.phase = 'done'; }, pause: (p: boolean) => { sim.paused = p; },
       /** deterministic replay of a named script to time t, then hold */

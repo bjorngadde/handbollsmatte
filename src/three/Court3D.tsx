@@ -104,7 +104,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     g.sim.pos.copy(s.pos); g.sim.vel.copy(s.vel); g.sim.spin.copy(s.spin);
     resetBallState(g.sim); // physics keeps per-shot contact state keyed by the sim object
     goal.current?.reset();
-    g.judge.reset(); g.events.length = 0; g.acc = 0; g.swished = false;
+    g.judge.reset(); g.events.length = 0; g.acc = 0; g.swished = false; g.caught = false; g.touches = 0;
     g.phase = 'flying';
     keeper.current?.shot(predict(g.sim, KEEPER_HOME.z));
     g.director.set('flight');
@@ -118,7 +118,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     hint: showHint,
     devState: () => ({
       keeperX: +(keeper.current?.root(new THREE.Vector3()).x ?? 0).toFixed(2), time: g.time, phase: g.phase, pending: g.pending,
-      mood: g.mood, shot: g.director.shot, aim: g.aim?.toArray().map((v) => +v.toFixed(2)) ?? null, dragT: +g.dragT.toFixed(2), pos: g.sim.pos.toArray().map((v) => +v.toFixed(2)),
+      mood: g.mood, caught: g.caught, shot: g.director.shot, aim: g.aim?.toArray().map((v) => +v.toFixed(2)) ?? null, dragT: +g.dragT.toFixed(2), pos: g.sim.pos.toArray().map((v) => +v.toFixed(2)),
     }),
   });
 
@@ -179,7 +179,9 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     });
 
     // ball physics in fixed substeps; keeps running after the result so it settles in the net
-    if (g.phase === 'flying') {
+    kp?.holding(g.phase === 'flying' && g.caught ? g.sim.pos : null); // for her hands and fingers
+    if (g.phase === 'flying' && g.caught && kp) kp.hold(g.sim.pos, g.sim.pos); // caught: the ball rides in her hands
+    else if (g.phase === 'flying') {
       g.acc += sdt;
       const cols = kp ? kp.colliders() : [];
       while (g.acc >= PHYS_DT) {
@@ -187,12 +189,17 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
         g.events.length = 0;
         stepBall(g.sim, PHYS_DT, cols, g.events);
         for (const e of g.events) {
-          console.error('EVT', e.type, (e as any).part ?? '', e.point.toArray().map((v) => v.toFixed(2)).join(','), g.sim.vel.toArray().map((v) => v.toFixed(1)).join(',')); // TEMP
           if (e.type === 'post' || e.type === 'bar') { goal.current?.ring(e.point, e.speed); if (e.speed > 1.5) sfx.post(); d.bump(Math.min(0.5, e.speed / 30)); }
-          else if (e.type === 'keeper') { kp?.touched({ point: e.point, part: e.part }); arenaSfx.thud(e.speed); }
+          else if (e.type === 'keeper') {
+            // both palms around it: a catch, she holds it; otherwise a parry
+            g.touches++;
+            if (!g.pending && kp?.grip(g.sim.pos, g.touches > 1 ? g.sim.vel.length() : e.speed, g.touches)) { g.caught = true; g.sim.vel.set(0, 0, 0); g.sim.spin.set(0, 0, 0); arenaSfx.thud(e.speed * 0.5); finish('save'); break; }
+            kp?.touched({ point: e.point, part: e.part }); arenaSfx.thud(e.speed);
+          }
           else if (e.type === 'floor' && e.speed > 1) arenaSfx.thud(e.speed * 0.6);
           else if (e.type === 'net' && !g.swished) { g.swished = true; arenaSfx.swish(); }
         }
+        if (g.caught) { g.acc = 0; break; }
         if (!g.pending) { const r = g.judge.feed(g.events, g.sim, PHYS_DT); if (r) finish(r); }
       }
     }
@@ -201,7 +208,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     if (g.pending) {
       g.held += dt;
       if (g.held >= g.hold) {
-        const r = g.pending; g.pending = null; g.phase = 'hidden'; g.slowUntil = 0; g.cutTo = null;
+        const r = g.pending; g.pending = null; g.phase = 'hidden'; g.caught = false; g.slowUntil = 0; g.cutTo = null;
         setOv((o) => ({ ...o, banner: null }));
         d.set('home', true);
         P.onResult(r);

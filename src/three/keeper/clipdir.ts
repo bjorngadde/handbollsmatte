@@ -71,12 +71,13 @@ export class KeeperClips {
     const w = FX.reachIK ? smooth((offset + 0.24) / 0.18) * (1 - smooth((offset - 0.035) / 0.16)) : 0;
     for (let i = 0; i < 2; i++) {
       const r = L.reach[i];
-      r.max = 0.32;
+      r.max = this.over > 0.04 ? clamp(this.over + 0.15, 0.32, 1.1) : 0.32;
       r.w = blockHand(pl, i, r.t) ? w : 0;
     }
     L.feetLock = !pl.lateral || offset > 0.7;
     if (L.remaining <= 0.3) this.finish(false);
   }
+  private over = 0;
   private stepDir = 0; private stepCool = 0;
   private startStep(L: ClipLayer, b: KeeperBrain) {
     const need = b.tx - b.x, dir = need > 0 ? 1 : -1, ad = Math.abs(need);
@@ -101,6 +102,13 @@ export class KeeperClips {
     const L = this.layer, b = this.b, p = L.pelvisWorld;
     b.replant(p.x, b.z, L.footW); L.commitRoot(); L.anchor.x = b.x; L.anchor.z = b.z;
     L.stop(abort ? 0.1 : 0.15); this.stage = 'none'; this.stepCool = L.time + 0.4;
+  }
+  /** fingers spread wide behind where the ball will arrive, in the last ~0.3 s before a catch; the grip closes them on contact */
+  openHands(g: { open(i: number, w: number): void }) {
+    const b = this.b, pl = b.plan; if (!pl || b.heldBall || b.phase === 'ready' || b.phase === 'react') return;
+    const s = b.t - b.shotT, w = smooth((s - (pl.tC - 0.3)) / 0.12) * (1 - smooth((s - pl.tC - 0.03) / 0.07)); if (w < 0.01) return;
+    const near = pl.side > 0 ? 1 : 0;
+    for (let i = 0; i < 2; i++) if (!pl.lateral || i === near) g.open(i, w);
   }
   missV = ''; miss = -1;
   private tmp = new THREE.Vector3();
@@ -145,7 +153,9 @@ export class KeeperClips {
     // same length, including in depth when the original capture lunges forward.
     const hand = c.handC[pl.side > 0 ? 0 : 1], dc = c.dContact;
     const dx = pl.P.x - b.x, dz = pl.P.z - b.z;
-    const kx = clamp((dx - (hand.x - dc.x)) / dc.x, jump ? 0 : 0.2, jump ? 2.7 : 0.85);
+    const kx = clamp((dx - (hand.x - dc.x)) / dc.x, 0, jump ? 2.7 : 0.85);
+    // the hand sticks out `hand.x - dc.x` beyond the pelvis whatever the travel: when P is nearer than that, the arm is pulled back by IK so the hand never ends past P
+    this.over = Math.max(0, Math.abs(kx * dc.x + (hand.x - dc.x)) - Math.abs(dx));
     const kz = clamp((dz - (hand.z - dc.z)) / dc.z, 0.08, 1);
     const post = jump ? 0.8 : clamp(kx, 0.32, 0.7);
     this.x0 = L.anchor.x = b.x; this.z0 = L.anchor.z = b.z; L.anchor.yaw = b.rootYaw();

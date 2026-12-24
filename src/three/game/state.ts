@@ -31,6 +31,8 @@ export function createGameState(taunt: number, activity: number, view: View) {
     hint: false,
     aim: null as THREE.Vector3 | null, // where the player seems to aim while dragging
     swished: false,
+    caught: false, // the keeper caught the ball and holds it
+    touches: 0, // keeper contacts this shot
     crowdT: 0,
     focused: false, // depth of field is on (keeper close-up)
     director: new Director(view),

@@ -26,7 +26,7 @@ export function characterDims(scene: THREE.Object3D, scale: number) {
 }
 
 interface Map1 { bone: THREE.Bone; joint: THREE.Object3D; off: THREE.Quaternion; grp: 'pelvis' | 's1' | 's3' | 'head' | 'limb'; }
-interface Finger { bone: THREE.Bone; rest: THREE.Quaternion; axis: Vec; max: number; hand: number; kind: 'index' | 'thumb' | 'other' }
+export interface Finger { bone: THREE.Bone; rest: THREE.Quaternion; axis: Vec; max: number; hand: number; kind: 'index' | 'thumb' | 'other' }
 
 /**
  * Drives a skinned MPFB character from the procedural joint hierarchy: every mapped bone gets
@@ -40,7 +40,7 @@ export class CharacterRig {
   readonly bones = new Map<string, THREE.Bone>();
   private maps: Map1[] = [];
   private wq = new Map<THREE.Object3D, THREE.Quaternion>();
-  private fingers: Finger[] = [];
+  readonly fingers: Finger[] = [];
   private mats: CharacterMats;
   private face: FaceMorphs; private eyes: EyeLook; private hair: HairSway;
   private pelvisB: THREE.Bone; private s01: THREE.Bone; private s02: THREE.Bone; private s03: THREE.Bone;

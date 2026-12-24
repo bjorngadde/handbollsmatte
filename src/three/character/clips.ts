@@ -530,7 +530,7 @@ export class ClipLayer {
   /** world-space two-bone IK for thigh/calf/foot toward `target` (keeps the knee's bend side; the foot keeps its world rotation) */
   private solveLeg(sd: string, target: THREE.Vector3, w: number) { this.solve2(this.rig.bone(`thigh_${sd}`), this.rig.bone(`calf_${sd}`), this.rig.bone(`foot_${sd}`), target, w); }
   private poles = new Map<THREE.Bone, THREE.Vector3>();
-  private solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number, lockOrientation = true) {
+  solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number, lockOrientation = true) {
     th.getWorldPosition(_hip); ca.getWorldPosition(_knee); ft.getWorldPosition(_ank);
     const La = _hip.distanceTo(_knee), Lb = _knee.distanceTo(_ank);
     _tgt.copy(_ank).lerp(target, w).sub(_hip);
@@ -571,4 +571,11 @@ export function libraryFromJson(scene: THREE.Object3D, clips: Record<string, { c
   const man: Manifest = {};
   for (const [k, c] of Object.entries(clips)) man[k] = { category: 'react', side: 'c', frames: 0, fps: 30, loop: false, rootMotion: true, source: 'stopgap', ...c } as ClipInfo;
   return ClipLibrary.from(scene, anims, man);
+}
+
+let limb: ClipLayer | null = null;
+/** two-bone IK on any limb of a rig, without a clip layer (hands closing on the ball): thigh/upperarm, calf/forearm, foot/hand toward `target` */
+export function solveLimb(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number, lockOrientation = true) {
+  if (!limb) { limb = Object.create(ClipLayer.prototype) as ClipLayer; (limb as unknown as { poles: Map<THREE.Bone, THREE.Vector3> }).poles = new Map(); }
+  limb.solve2(th, ca, ft, target, w, lockOrientation);
 }

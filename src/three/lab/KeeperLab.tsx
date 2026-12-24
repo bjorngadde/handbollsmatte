@@ -34,7 +34,7 @@ const sim = {
   ball: { phase: 'ready' as 'ready' | 'flying' | 'done', pos: BALL_READY.clone(), vel: new THREE.Vector3(), spin: new THREE.Vector3() },
   acc: 0, judge: new ShotJudge(), events: [] as BallEvent[], touchPart: '', touchAt: new THREE.Vector3(),
   aim: null as THREE.Vector3 | null, moodUntil: 0, result: '' as string, autoMood: true, stats: { saves: 0, shots: 0 },
-  variant: null as number | null, big: false, touchedOnce: false, floorBounces: 0, trail: [] as THREE.Vector3[],
+  caught: false, catchOn: true, variant: null as number | null, big: false, touchedOnce: false, floorBounces: 0, trail: [] as THREE.Vector3[],
 };
 
 // Replay the same flight, contacts and verdict as Court3D. A touch can
@@ -54,6 +54,7 @@ function ballStep(dt: number, api: KeeperHandle) {
         sim.touchedOnce = true; sim.touchPart = e.part; sim.touchAt.copy(e.point);
       }
       api.touched(e);
+      if (sim.catchOn && !sim.caught && api.grip(b.pos, e.speed, 1)) { sim.caught = true; b.vel.set(0, 0, 0); b.spin.set(0, 0, 0); sim.result = 'save'; api.outcome('save'); sim.stats.shots++; sim.stats.saves++; if (sim.autoMood) { sim.mood = 'cheer'; sim.moodUntil = sim.t + 2.2; } }
     }
     const result = sim.judge.feed(sim.events, b, PHYS_DT);
     if (!result) continue;
@@ -71,7 +72,7 @@ function ballStep(dt: number, api: KeeperHandle) {
 
 function fire(x: number, y: number, speed: number, api: KeeperHandle) {
   sim.ball = { ...launch(BALL_READY, new THREE.Vector3(x, y, 0), speed, 0), phase: 'flying' };
-  sim.touchedOnce = false; sim.touchPart = ''; sim.result = ''; sim.floorBounces = 0;
+  sim.caught = false; sim.touchedOnce = false; sim.touchPart = ''; sim.result = ''; sim.floorBounces = 0;
   sim.evT = sim.t; sim.judge.reset(); sim.acc = 0;
   api.shot(predict(sim.ball, KEEPER_HOME.z));
 }
@@ -95,12 +96,14 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
   };
   useEffect(() => { setView(new URLSearchParams(location.search).get('view') ?? 'home'); }, []); // eslint-disable-line
 
-  const reset = () => { api.current!.reset(); if (sim.variant !== null) { const br = api.current!.brain(); br.lockVar = true; br.moodVar = sim.variant; br.moodBig = sim.big; } sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; };
+  const reset = () => { sim.caught = false; api.current!.reset(); if (sim.variant !== null) { const br = api.current!.brain(); br.lockVar = true; br.moodVar = sim.variant; br.moodBig = sim.big; } sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; };
   const step = (dt: number) => {
     sim.t += dt;
     if (sim.mood !== 'idle' && sim.moodUntil > 0 && sim.t > sim.moodUntil) { sim.mood = 'idle'; sim.moodUntil = 0; }
+    api.current!.holding(sim.caught ? sim.ball.pos : null);
     api.current!.update(dt, frameFor());
-    ballStep(dt, api.current!);
+    if (sim.caught) api.current!.hold(sim.ball.pos, sim.ball.pos);
+    else ballStep(dt, api.current!);
   };
   useFrame((_, dt) => {
     if (!sim.paused) step(Math.min(dt, 1 / 20));
@@ -194,6 +197,18 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
           out.push(`seed ${sd} (${sim.result}) ` + row.join(' '));
         }
         sim.autoMood = true; reset(); return out;
+      },
+      /** dev: pose a clip (or the stance) and hold the ball between her palms like the game does (hold() -> holding()), a few frames so the grip settles */
+      gripAt: (name: string | null, t = 0, frames = 8, mood?: Mood) => {
+        sim.paused = true; const a = A(); sim.ball.phase = 'ready'; const o = new THREE.Vector3(), prev = new THREE.Vector3(0, 1.2, KEEPER_HOME.z + 0.3);
+        if (name) a.clips()!.anchor.z = KEEPER_HOME.z; if (name) (window as any).__lab.clipAt(name, t);
+        for (let k = 0; k < frames; k++) { a.hold(k ? sim.ball.pos : prev, o); sim.ball.pos.copy(o); a.holding(sim.ball.pos); if (k) a.update(1 / 60, frameFor()); }
+        void mood; return sim.ball.pos.toArray().map((v) => +v.toFixed(2));
+      },
+      /** dev: hold a ball at a world point in the stance (two hands, or `one` hand) for a few frames; returns the ball */
+      gripBall: (x: number, y: number, z: number, one = false, frames = 30) => {
+        sim.paused = true; sim.ball.phase = 'ready'; const a = A(), g = (window as any).__keeperGrip?.(); if (g) g.twoHand = !one;
+        sim.ball.pos.set(x, y, z); for (let k = 0; k < frames; k++) { a.holding(sim.ball.pos); a.update(1 / 60, frameFor()); } return sim.ball.pos.toArray();
       },
       /** dev: save grid (rows y, columns x), 3 seeds each: digits = saves; plus the clip chosen */
       grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2], seeds = 3) => {
