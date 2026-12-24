@@ -91,7 +91,7 @@ export function LedSpill({ colorRef }: { colorRef: React.MutableRefObject<THREE.
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       uniforms: { uCol: { value: new THREE.Color(0.2, 0.4, 1) } },
       vertexShader: `attribute float aD; varying float vD; void main(){ vD = aD; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uCol; varying float vD; void main(){ float a = pow(1.0 - vD, 2.4); gl_FragColor = vec4(uCol * a, 1.0); }`,
+      fragmentShader: `uniform vec3 uCol; varying float vD; void main(){ float a = pow(max(1.0 - vD, 0.0), 2.4); gl_FragColor = vec4(uCol * a, 1.0); }`,
     });
     return { geo: g, mat: m };
   }, []);

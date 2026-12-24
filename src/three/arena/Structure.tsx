@@ -53,7 +53,7 @@ export function Shafts() {
     vertexShader: `attribute float aT; varying float vT; varying vec3 vN; varying vec3 vV;
       void main(){ vT = aT; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying float vT; varying vec3 vN; varying vec3 vV;
-      void main(){ float f = abs(dot(normalize(vN), normalize(vV))); float a = pow(f, 2.0) * pow(vT, 1.6) * 0.075;
+      void main(){ float f = abs(dot(normalize(vN), normalize(vV))); float a = pow(f, 2.0) * pow(max(vT, 0.0), 1.6) * 0.075; // pow of a negative base is NaN (MSAA can push varyings past 0)
         gl_FragColor = vec4(vec3(0.62, 0.74, 1.0) * a, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

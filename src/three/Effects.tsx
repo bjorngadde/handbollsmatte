@@ -1,7 +1,7 @@
 import { useMemo, type ReactElement } from 'react';
 import { EffectComposer, Bloom, ToneMapping, DepthOfField } from '@react-three/postprocessing';
-import { ToneMappingMode, Effect } from 'postprocessing';
-import { Uniform } from 'three';
+import { ToneMappingMode, Effect, ShaderPass } from 'postprocessing';
+import { ShaderMaterial, Uniform } from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import { getFocus, grade, tickGrade, useFocusOn } from './arena/fx';
@@ -33,6 +33,24 @@ class FinishEffect extends Effect {
   }
 }
 
+/** First pass of the post stack: replaces NaN/Inf pixels with black and clamps the rest. One bad pixel from any scene
+ *  shader would otherwise be spread over the whole frame by the mipmap bloom (seen as an all-black court on real GPUs).
+ *  Tests the exponent bits because drivers may optimise isnan() away. Its own pass, so bloom reads the cleaned image. */
+function sanitizePass() {
+  return new ShaderPass(new ShaderMaterial({
+    name: 'Sanitize',
+    uniforms: { inputBuffer: new Uniform(null) },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }',
+    fragmentShader: `uniform sampler2D inputBuffer; varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(inputBuffer, vUv);
+        bvec4 bad = equal(floatBitsToUint(c) & uvec4(0x7f800000u), uvec4(0x7f800000u));
+        gl_FragColor = any(bad) ? vec4(0.0, 0.0, 0.0, 1.0) : clamp(c, 0.0, 1000.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  }), 'inputBuffer');
+}
+
 /** Post stack, dropped into the <Canvas> next to <Stage/>. Renders nothing on 'low' (plain renderer + native MSAA). */
 export default function Effects() {
   const cfg = useQualityConfig();
@@ -46,8 +64,10 @@ export default function Effects() {
     e.bokehScale += (f.blur - e.bokehScale) * k;
   });
   const finish = useMemo(() => new FinishEffect(), []);
+  const sanitize = useMemo(sanitizePass, []);
   if (!cfg.post) return null;
   const fx: (ReactElement | false)[] = [
+    <primitive key="sanitize" object={sanitize} />,
     dofOn && <DepthOfField key="dof" ref={dof} worldFocusDistance={getFocus().dist} worldFocusRange={getFocus().range} bokehScale={getFocus().blur} resolutionScale={0.5} />,
     cfg.bloom && <Bloom key="bloom" mipmapBlur intensity={0.75} luminanceThreshold={1.05} luminanceSmoothing={0.25} radius={0.75} />,
     <ToneMapping key="tm" mode={ToneMappingMode[TONE.pp]} />,
