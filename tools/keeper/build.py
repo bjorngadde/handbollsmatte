@@ -130,6 +130,54 @@ def bone_t(rig, bone, co):
     return (co - a).dot(ab) / ab.length_squared
 
 
+def drape(bm, skin, iterations, gap, nipple_groups=()):
+    """Make cloth hang instead of hugging the body: Laplacian-smooth the surface so hollows fill in and small
+    bumps (bust, nipples, navel) soften, while never letting it sink closer than `gap` to the skin under it."""
+    verts = bm.verts[:]
+    nbrs = [[e.other_vert(v).index for e in v.link_edges] for v in verts]
+    # collide against a smoothed body (Taubin smoothing keeps the volume), not the exact skin: small features
+    # like nipples then never show through. The skin under the cloth is removed, so nothing can poke out.
+    base = [skin[v.index][0].copy() for v in verts]
+    for k in range(iterations):
+        lam = 0.5 if k % 2 == 0 else -0.53
+        base = [b + (sum((base[j] for j in nbrs[i]), Vector()) / len(nbrs[i]) - b) * lam if nbrs[i] else b for i, b in enumerate(base)]
+    # nipples are mid-sized features that survive Taubin smoothing: flatten that area of the collision surface
+    dl = bm.verts.layers.deform.active
+    if dl is not None and nipple_groups:
+        area = {i for i, v in enumerate(verts) if any(v[dl].get(g, 0) > 0.01 for g in nipple_groups)}
+        for _ in range(3): area |= {j for i in area for j in nbrs[i]}
+        for k in range(240):  # Taubin again, but only there: removes the nipple, keeps the dome of the bust
+            lam = 0.6 if k % 2 == 0 else -0.62
+            base = [b + (sum((base[j] for j in nbrs[i]), Vector()) / len(nbrs[i]) - b) * lam if i in area and nbrs[i] else b for i, b in enumerate(base)]
+    skin = {v.index: (base[i], skin[v.index][1]) for i, v in enumerate(verts)}
+    co = [v.co.copy() for v in verts]
+    for k in range(iterations):
+        lam = 0.5 if k % 2 == 0 else -0.53  # Taubin: smooth without shrinking onto the body
+        new = []
+        for i, v in enumerate(verts):
+            if not nbrs[i]: new.append(co[i]); continue
+            avg = sum((co[j] for j in nbrs[i]), Vector()) / len(nbrs[i])
+            if v.is_boundary:  # hems: smooth along the edge only, keep their height
+                avg = sum((co[j] for j in nbrs[i] if verts[j].is_boundary), Vector()) / max(1, sum(1 for j in nbrs[i] if verts[j].is_boundary))
+            p = co[i] + (avg - co[i]) * (lam if not v.is_boundary else lam * 0.4)
+            base, n = skin[v.index]
+            d = (p - base).dot(n)
+            if d < gap: p += n * (gap - d)
+            new.append(p)
+        co = new
+    # fabric bridges hollows (navel, under the bust): smooth only where that moves the cloth outwards
+    for _ in range(iterations // 3):
+        new = []
+        for i, v in enumerate(verts):
+            if not nbrs[i] or v.is_boundary: new.append(co[i]); continue
+            avg = sum((co[j] for j in nbrs[i]), Vector()) / len(nbrs[i])
+            n = skin[v.index][1]
+            out = (avg - co[i]).dot(n)
+            new.append(co[i] + n * out * 0.6 if out > 0 else co[i])
+        co = new
+    for v, p in zip(verts, co): v.co = p
+
+
 def make_kit(h, c):
     """Cut jersey, shorts and socks out of the body with clean plane cuts, push them out a little,
     give them kit masks + number UVs, and remove the skin they cover."""
@@ -166,7 +214,8 @@ def make_kit(h, c):
                   and max(armw(w, 'l'), armw(w, 'r')) < 0.2,
         'socks': lambda w, co: max(wsum(w, 'calf_l', 'foot_l'), wsum(w, 'calf_r', 'foot_r')) > 0.4,
     }
-    push = {'jersey': 0.010, 'shorts': 0.013, 'socks': 0.004}
+    push = {'jersey': 0.016, 'shorts': 0.015, 'socks': 0.004}
+    DRAPE = {'jersey': (160, 0.012), 'shorts': (40, 0.010), 'socks': (4, 0.003)}  # (iterations, min gap to skin)
 
     pieces = {}
     for name in ('jersey', 'shorts', 'socks'):
@@ -186,13 +235,15 @@ def make_kit(h, c):
             gone = [v for v in bm.verts if (v.co - co).dot(no) > 1e-4 and may(wof(v), v.co)]
             bmesh.ops.delete(bm, geom=gone, context='VERTS')
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-        bm.normal_update()
+        bm.verts.index_update(); bm.normal_update()
+        skin = {v.index: (v.co.copy(), v.normal.copy()) for v in bm.verts}  # body surface under the cloth
         bottom = min((v.co.z for v in bm.verts), default=0)
         for v in bm.verts:
             d = push[name]
             if name == 'shorts': d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
             if name == 'jersey' and v.co.z < pelvis_z + 0.25: d += 0.012 * min(1, (pelvis_z + 0.25 - v.co.z) / 0.2)  # looser at the waist
             v.co += v.normal * d
+        drape(bm, skin, *DRAPE[name], nipple_groups=[g.index for g in ob.vertex_groups if g.name in ('nipple', 'nippleTip')])
         bm.to_mesh(ob.data); bm.free()
         ob.data.materials.clear()
         mat = bpy.data.materials.get(f'kit_{name}') or bpy.data.materials.new(f'kit_{name}')

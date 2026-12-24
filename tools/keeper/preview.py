@@ -56,6 +56,8 @@ SHOTS = {  # (camera position, look-at, lens mm)
     'side': ((6.2, 0, 1.0), (0, 0, 0.95), 50),
     'back': ((0, 6.2, 1.0), (0, 0, 0.95), 50),
     'face': ((0.3, H.y - 1.3, H.z + 0.1), (0, H.y, H.z + 0.07), 85),
+    'chest': ((0.9, H.y - 1.9, H.z - 0.3), (0, H.y, H.z - 0.38), 70),
+    'chestside': ((2.0, H.y - 0.2, H.z - 0.3), (0, H.y, H.z - 0.38), 70),
 }
 for v in VIEWS:
     pos, look, lens = SHOTS[v]
