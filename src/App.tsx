@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Court, { type ShotResult } from './Court';
+import Court2D, { type ShotResult } from './Court';
+import Court3D from './three/Court3D';
 import { LEVELS, OPS, QuestionBank, type Op, type Question } from './questions';
 import { addScore, clearScores, loadScores, loadSettings, saveSettings, type Score, type Settings } from './storage';
 import { isMuted, setMuted, sfx, unlockAudio } from './sound';
@@ -9,6 +10,13 @@ import { NAME_MAX, fetchBoard, qualifies, submitScore, validName, type Board, ty
 
 type Screen = 'start' | 'play' | 'end';
 interface Result { points: number; goals: number; shots: number; correct: number; wrong: number; bestStreak: number; rank: number; scores: Score[]; vs: Challenge | null; }
+
+// 3D court unless ?2d is in the address or the device has no WebGL2
+const use3D = (() => {
+  if (new URLSearchParams(location.search).has('2d')) return false;
+  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+})();
+const Court = use3D ? Court3D : Court2D;
 
 const labelFor = (s: Settings) => `${s.ops.join(' ')} · ${LEVELS.find((l) => l.id === s.level)!.label} · ${s.minutes} min`;
 

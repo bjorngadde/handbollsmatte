@@ -138,3 +138,20 @@ legend, .field span { font-weight: 600; font-size: 15px; color: #47607d; margin-
 .global.qualify { outline: 3px solid var(--ball); }
 .global .enter { display: flex; flex-direction: column; gap: 10px; }
 .big-news { margin: 0; font-size: 22px; font-weight: 700; color: var(--deep); text-align: center; }
+
+/* ---------- 3D court overlays ---------- */
+.court3d { overflow: hidden; background: #0b1830; }
+.court3d canvas { display: block; touch-action: none; }
+.banner3d { position: absolute; left: 50%; top: 72%; transform: translate(-50%, -50%); pointer-events: none; font-weight: 700; font-size: clamp(40px, 15vw, 76px); line-height: 1; letter-spacing: .01em; white-space: nowrap;
+  color: #fff; -webkit-text-stroke: .1em var(--deep); paint-order: stroke fill; text-shadow: 0 .08em 0 var(--deep), 0 .2em .35em rgba(0, 0, 0, .45); animation: slam .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.banner3d.gold { color: var(--ball); animation: slam .5s cubic-bezier(.2, 1.6, .4, 1) both, wobble .9s ease-in-out .5s infinite; }
+@keyframes slam { from { transform: translate(-50%, -50%) scale(2.4) rotate(-6deg); opacity: 0; } 60% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1) rotate(-3deg); } }
+@keyframes wobble { 50% { transform: translate(-50%, -50%) scale(1.05) rotate(2deg); } 0%, 100% { transform: translate(-50%, -50%) scale(1) rotate(-3deg); } }
+.say3d { position: absolute; left: 0; top: 0; pointer-events: none; background: #fff; color: var(--deep); font-weight: 600; font-size: 17px; padding: 6px 14px; border-radius: 16px; white-space: nowrap; margin-top: -10px;
+  box-shadow: 0 4px 0 rgba(15, 42, 74, .25); animation: pop .3s cubic-bezier(.2, 1.6, .4, 1) both; will-change: transform; }
+.say3d::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: #fff; }
+@keyframes pop { from { scale: .3; opacity: 0; } to { scale: 1; opacity: 1; } }
+.hint3d { position: absolute; left: 50%; bottom: 25%; transform: translateX(-50%); pointer-events: none; color: #fff; font-weight: 600; font-size: 17px; white-space: nowrap; text-shadow: 0 2px 6px rgba(0, 0, 0, .6);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; animation: pop .3s ease-out both; }
+.hint3d .swipe { width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 6px rgba(255, 255, 255, .25); animation: swipe 1.2s ease-in-out infinite; }
+@keyframes swipe { 0% { transform: translateY(40px); opacity: 0; } 20% { opacity: 1; } 80% { transform: translateY(-30px); opacity: 1; } 100% { transform: translateY(-40px); opacity: 0; } }

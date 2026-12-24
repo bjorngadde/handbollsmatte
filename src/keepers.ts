@@ -8,6 +8,8 @@ export interface Kit {
   number: string; // the "1" on the jersey
   edge: string | null; // light outline so dark kit parts show against the dark net
   hair: string;
+  socks?: string; // defaults to the sleeve colour (3D keeper)
+  trim?: string; // jersey hem/collar trim, defaults to the number colour (3D keeper)
 }
 
 export const KEEPERS: { id: KeeperId; name: string; kit: Kit }[] = [

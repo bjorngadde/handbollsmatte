@@ -1,0 +1,26 @@
+{
+  "anna": {
+    "name": "Anna",
+    "macro": {
+      "gender": 0.0,
+      "age": 0.5,
+      "muscle": 0.85,
+      "weight": 0.6,
+      "proportions": 0.85,
+      "height": 0.6,
+      "cupsize": 0.4,
+      "firmness": 0.7,
+      "race": {
+        "caucasian": 0.85,
+        "asian": 0.05,
+        "african": 0.1
+      }
+    },
+    "skin": "young_caucasian_female",
+    "hair": "ponytail01",
+    "eyebrows": "eyebrow010",
+    "eyelashes": "eyelashes02",
+    "eyes_material": "bluegreen",
+    "shoes": "shoes05"
+  }
+}

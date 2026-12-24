@@ -27,7 +27,22 @@ npm run serve    # bygg + starta spelservern
 npm run build    # typkontroll + dist/index.html (en enda fil)
 ```
 
-React 18 + Vite + TypeScript, och en liten Node-server utan beroenden (`server/server.mjs`). Planen ritas i ett `<canvas>` (`src/Court.tsx`), frågorna skapas i `src/questions.ts`, ljuden syntetiseras med Web Audio i `src/sound.ts`.
+React 18 + Vite + TypeScript, och en liten Node-server utan beroenden (`server/server.mjs`). Frågorna skapas i `src/questions.ts`, ljuden syntetiseras med Web Audio i `src/sound.ts`.
+
+### 3D-planen
+
+Planen är 3D (three.js via React Three Fiber) i `src/three/`. `src/three/Court3D.tsx` tar samma props som den gamla
+2D-planen (`src/Court.tsx`), som finns kvar: `?2d` i adressen, eller en enhet utan WebGL2, ger 2D. Allt är
+genererat i kod (geometri och texturer), inga filer laddas, så bygget är fortfarande en enda HTML-fil.
+
+- `Court3D.tsx` spelloopen: svep, fysik i fasta steg, resultat, humör, kamera; `director.ts` kameran (TV-vinklar, slowmo, klipp)
+- `physics.ts` bollens flykt (luftmotstånd, skruv, studs), stolpar, nät och domaren (`ShotJudge`); `flick.ts` svep → skott
+- `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör
+- `Goal.tsx` + `net.ts` målet och nätet (tygsimulering), `Ball.tsx` bollen, `arena/` + `Arena.tsx` hallen och publiken
+- `Stage.tsx` ljus, `Effects.tsx` efterbehandling, `quality.ts` kvalitetsnivåer (`?q=low|medium|high`, sänks automatiskt om det går trögt)
+
+`npm run dev` och öppna `/lab.html?scene=game|keeper|goal|arena` för sandlådor (inte med i bygget).
+Fysiktesterna: `node --test src/three/physics.test.ts src/three/flick.test.ts`.
 
 ### Publicering
 

@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import type { Level } from '../../questions';
+import { clamp } from './math';
+
+/** Per-level keeper skill. These are the main balance knobs (see reach.test.ts for the measured save rates). */
+export interface LevelParams {
+  react: number; // s from release until he commits (visual reaction time)
+  shuffle: number; // max lateral speed in the ready stance (m/s)
+  dive: number; // max lateral take-off speed of a dive (m/s)
+  jump: number; // max vertical take-off speed (m/s)
+  reach: number; // multiplier on how far a limb gets (arm / leg reach)
+  err: number; // sigma (m) of his read of where the ball will arrive
+  wrong: number; // chance he first leans the wrong way on a clearly one-sided shot, then corrects late
+  flinch: number; // chance of a comedic flinch on a shot near his body
+}
+export const LEVEL: Record<Level, LevelParams> = {
+  latt: { react: 0.3, shuffle: 1.7, dive: 0.8, jump: 3.0, reach: 0.2, err: 0.75, wrong: 0.25, flinch: 0.3 },
+  medel: { react: 0.23, shuffle: 2.3, dive: 2.0, jump: 3.5, reach: 0.5, err: 0.52, wrong: 0.15, flinch: 0.1 },
+  svar: { react: 0.18, shuffle: 3.0, dive: 1.8, jump: 4.0, reach: 0.5, err: 0.3, wrong: 0.07, flinch: 0 },
+};
+/** he gets a touch better with each goal (capped at 10) */
+export const skillBoost = (goals: number) => Math.min(10, Math.max(0, goals)) / 10;
+
+export type SaveType = 'flinch' | 'high' | 'sideHigh' | 'mid' | 'lowSide' | 'lowMid' | 'star';
+export interface Plan {
+  type: SaveType;
+  side: 1 | -1; // direction of the dive/reach (+x or -x)
+  P: THREE.Vector3; // where he thinks the ball will be at contact (his aim)
+  tC: number; tPush: number; tLand: number; // seconds since the shot was released
+  x0: number; vx: number; vy: number; roll: number; // root motion + body tilt
+  wrong: boolean; // started leaning the wrong way, arrives late
+  lateral: boolean; // a real dive (body goes horizontal) vs reaching in place
+}
+
+export const G = 9.81;
+const RAMP = 0.12; // push-off acceleration time (max accel = vx / RAMP)
+export const rampG = (tau: number) => (tau <= 0 ? 0 : tau < RAMP ? (tau * tau) / (2 * RAMP) : tau - RAMP / 2);
+
+/** lateral reach of the limb that makes contact, from the root, at full stretch (m) */
+const REACH: Record<SaveType, number> = { flinch: 0, high: 0.25, mid: 0.42, sideHigh: 1.1, lowSide: 1.0, lowMid: 0.3, star: 0.8 };
+
+const gauss = (rng: () => number) => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+
+/**
+ * Decide what to do about a shot. `tNow` = seconds since release (after his reaction delay). Returns null when it is
+ * not worth reacting (ball not on target / too late).
+ */
+export function planSave(path: THREE.Vector3[], onTarget: boolean, tNow: number, x0: number, vx0: number, keeperZ: number,
+  lp: LevelParams, boost: number, rng: () => number): Plan | null {
+  if (!path.length) return null;
+  // contact: when the ball is ~0.55 m in front of him
+  let iC = path.findIndex((p, i) => i / 60 >= tNow && p.z <= keeperZ + 0.55);
+  if (iC < 0) iC = path.length - 1;
+  const tC = iC / 60;
+  const Pt = path[iC];
+  if (!onTarget && Math.abs(Pt.x) > 1.5 + 0.35) return null;
+  if (!onTarget && (Pt.y > 2.35 || Pt.y < -0.1)) return null;
+  if (tC - tNow < 0.06) return null;
+  const sk = lp.err * (1 - 0.35 * boost);
+  const P = new THREE.Vector3(Pt.x + gauss(rng) * sk, clamp(Pt.y + gauss(rng) * sk * 0.7, 0.05, 2.4), Pt.z);
+  const dx = P.x - x0, side: 1 | -1 = dx >= 0 ? 1 : -1, adx = Math.abs(dx);
+  const reachK = lp.reach * (1 + 0.03 * boost * 10 / 10);
+  const tAvail = tC - tNow;
+
+  // pick the save
+  let type: SaveType;
+  if (tAvail < 0.2 && adx < 0.9 && P.y > 0.15 && rng() < 0.8) type = 'star';
+  else if (P.y > 1.95 && adx < 0.5 + 0.2) type = 'high';
+  else if (P.y > 1.0 && adx > 0.5) type = 'sideHigh';
+  else if (P.y > 0.55 && adx <= 0.55) type = 'mid';
+  else if (P.y > 0.9) type = 'high';
+  else if (adx > 0.5) type = 'lowSide';
+  else type = 'lowMid';
+  if (type === 'mid' && P.y > 1.55 && rng() < 0.5) type = 'high';
+  // far from his body: always a committed one-sided reach, never a centred block
+  if (adx > 0.55 && type !== 'star') type = P.y > 0.9 ? 'sideHigh' : 'lowSide';
+
+  const wrong = adx > 0.5 && type !== 'star' && rng() < lp.wrong * (1 - 0.5 * boost);
+  if (type !== 'star' && adx < 0.5 && P.y > 0.15 && P.y < 1.75 && rng() < lp.flinch) type = 'flinch';
+  const tPush = type === 'flinch' ? tC + 0.1 : Math.max(tNow + 0.12 + (wrong ? 0.13 : 0), tC - 0.34);
+  const tauC = Math.max(0.05, tC - tPush);
+  const R = REACH[type] * reachK;
+  const need = Math.max(0, adx - R * 0.82);
+  const lateral = (type === 'sideHigh' || type === 'lowSide') && need > 0.28;
+  let vx = need > 0 ? clamp(need / Math.max(0.05, rampG(tauC)), 0, lp.dive) * side : 0;
+  // already shuffling that way: the push-off adds to it
+  vx = clamp(vx + vx0 * 0.4, -lp.dive, lp.dive);
+  // he can only get his limb as far as the body gets him: aim at the reachable point, so he visibly falls short
+  const xEnd = x0 + vx * rampG(tauC);
+  P.x = clamp(P.x, xEnd - R, xEnd + R);
+  const roll = type === 'sideHigh' || type === 'lowSide' ? clamp(0.25 + need / 1.2, 0.25, 0.6) : 0;
+  // height: how high must the root be at contact?
+  let yJ = 0;
+  if (type === 'high') yJ = Math.max(0, P.y - 2.18);
+  else if (type === 'sideHigh') yJ = Math.max(0, P.y - (0.5 + 1.2 * Math.cos(roll) + 0.1));
+  else if (type === 'star') yJ = 0.2;
+  let vy = yJ > 0 ? clamp((yJ + 0.5 * G * tauC * tauC) / Math.max(0.05, tauC), 0, lp.jump) : 0;
+  if (type === 'star') vy = clamp(vy, 2.6, lp.jump);
+  const air = vy > 0 ? (2 * vy) / G : 0;
+  const tLand = tPush + Math.max(air, tauC + 0.14);
+  if (type === 'flinch') { vx = 0; vy = 0; return { type, side, P, tC, tPush, tLand: tC + 0.4, x0, vx, vy, roll: 0, lateral: false, wrong: false }; }
+  return { type, side, P, tC, tPush, tLand, x0, vx, vy, roll, lateral, wrong };
+}

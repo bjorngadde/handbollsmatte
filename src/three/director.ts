@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { BALL_READY, CAM_HOME } from './constants';
+
+/*
+ * The camera director: a TV-style camera operator. The game tells it what is happening (set a shot),
+ * it moves the camera with critically damped springs, or cuts. Everything is in world metres.
+ */
+
+export type Shot =
+  | 'home' // behind the shooter at the 7 m mark, breathing handheld drift
+  | 'drag' // player is lining up: push in a touch, tense
+  | 'flight' // ball released: follow it partway
+  | 'netcam' // cut: behind the goal, looking out through the net (goals)
+  | 'keeper' // cut: close-up of the keeper's reaction (saves)
+  | 'push'; // slow push in on the keeper (laugh / tease while the player thinks)
+
+interface Ctx { ball: THREE.Vector3; keeper: THREE.Vector3; head: THREE.Vector3; time: number }
+
+const v = () => new THREE.Vector3();
+
+/** Implicit critically damped spring, stable at any dt. */
+function spring(x: THREE.Vector3, vel: THREE.Vector3, target: THREE.Vector3, w: number, dt: number) {
+  const f = 1 + 2 * dt * w, w2 = w * w, det = f + dt * dt * w2;
+  for (const k of ['x', 'y', 'z'] as const) {
+    const nx = (f * x[k] + dt * vel[k] + dt * dt * w2 * target[k]) / det;
+    vel[k] = (vel[k] + dt * w2 * (target[k] - x[k])) / det;
+    x[k] = nx;
+  }
+}
+
+export class Director {
+  shot: Shot = 'home';
+  shotT = 0;
+  side = 1; // which side cut-aways favour
+  private pos = CAM_HOME.pos.clone();
+  private look = CAM_HOME.look.clone();
+  private pv = v();
+  private lv = v();
+  private fov = 40;
+  private fv = 0;
+  private tPos = v();
+  private tLook = v();
+  private shake = 0;
+  private aspect = 0.75;
+
+  set(shot: Shot, cut = false, side?: number) {
+    if (shot === this.shot && !cut) return;
+    this.shot = shot; this.shotT = 0;
+    if (side !== undefined) this.side = side;
+    this.cut = cut;
+  }
+  private cut = false;
+
+  bump(amount: number) { this.shake = Math.min(1, this.shake + amount); }
+
+  /** Vertical fov that keeps the goal plus some margin across the frame in narrow portrait views. */
+  private homeFov() {
+    const half = Math.atan(2.25 / CAM_HOME.pos.z);
+    const vf = 2 * Math.atan(Math.tan(half) / this.aspect) * THREE.MathUtils.RAD2DEG;
+    return THREE.MathUtils.clamp(vf, 34, 58);
+  }
+
+  private target(c: Ctx) {
+    const t = this.shotT, s = this.side;
+    let w = 3, fov = this.homeFov();
+    switch (this.shot) {
+      case 'home':
+      case 'drag': {
+        const tall = THREE.MathUtils.clamp((0.75 - this.aspect) / 0.3, 0, 1); // 0 at 3:4, 1 at ~1:2
+        this.tPos.copy(CAM_HOME.pos);
+        this.tLook.copy(CAM_HOME.look);
+        // tall screens: look a little lower so the goal sits in the upper half and the ball stays in view
+        this.tLook.y -= 0.2 * tall;
+        if (this.shot === 'drag') { this.tPos.z -= 0.4; this.tPos.y -= 0.06; fov -= 2.5; w = 2.2; }
+        // handheld breathing
+        this.tPos.x += Math.sin(c.time * 0.63) * 0.035 + Math.sin(c.time * 1.71) * 0.012;
+        this.tPos.y += Math.sin(c.time * 0.82) * 0.02;
+        this.tLook.x += Math.sin(c.time * 0.47 + 1) * 0.04;
+        break;
+      }
+      case 'flight': {
+        // dolly forward after the ball and turn towards it, but never lose the goal
+        const k = THREE.MathUtils.clamp((BALL_READY.z - c.ball.z) / BALL_READY.z, 0, 1);
+        this.tPos.set(CAM_HOME.pos.x + c.ball.x * 0.18, CAM_HOME.pos.y - 0.1 * k, CAM_HOME.pos.z - 2.0 * k);
+        this.tLook.copy(CAM_HOME.look).lerp(c.ball, 0.3);
+        fov -= 4 * k; w = 4.5;
+        break;
+      }
+      case 'netcam': {
+        // behind the goal on the ball's side, looking back out through the net at the ball and the keeper; slow drift
+        const d = Math.min(1, t / 2.5);
+        this.tPos.set(s * (1.9 - 0.3 * d), 1.15 - 0.1 * d, -2.9 + 0.35 * d);
+        this.tLook.set(c.ball.x * 0.5, 0.85, 1.5);
+        fov = 52; w = 1.6;
+        break;
+      }
+      case 'keeper': {
+        // front three-quarter close-up of the keeper's face, gentle push in
+        const d = Math.min(1, t / 2);
+        this.tPos.set(c.keeper.x + s * (1.1 - 0.25 * d), 1.45, c.keeper.z + 3.0 - 0.6 * d);
+        this.tLook.set(c.keeper.x, c.head.y - 0.5, c.keeper.z);
+        fov = 40; w = 2.2;
+        break;
+      }
+      case 'push': {
+        this.tPos.set(c.keeper.x * 0.4, 1.5, 6.2);
+        this.tLook.set(c.keeper.x, Math.max(0.9, c.head.y - 0.6), c.keeper.z);
+        fov = Math.min(fov, 40); w = 1.4;
+        break;
+      }
+    }
+    return { w, fov };
+  }
+
+  update(dt: number, c: Ctx, aspect: number) {
+    this.aspect = aspect;
+    this.shotT += dt;
+    const { w, fov } = this.target(c);
+    if (this.cut) {
+      this.pos.copy(this.tPos); this.look.copy(this.tLook); this.fov = fov;
+      this.pv.set(0, 0, 0); this.lv.set(0, 0, 0); this.fv = 0; this.cut = false;
+    } else {
+      spring(this.pos, this.pv, this.tPos, w, dt);
+      spring(this.look, this.lv, this.tLook, w * 1.2, dt);
+      const f = 1 + 2 * dt * w, det = f + dt * dt * w * w;
+      const nf = (f * this.fov + dt * this.fv + dt * dt * w * w * fov) / det;
+      this.fv = (this.fv + dt * w * w * (fov - this.fov)) / det; this.fov = nf;
+    }
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+  }
+
+  apply(cam: THREE.PerspectiveCamera, time: number) {
+    const s = this.shake * this.shake * 0.06;
+    cam.position.set(
+      this.pos.x + s * Math.sin(time * 71),
+      this.pos.y + s * Math.sin(time * 53 + 1),
+      this.pos.z,
+    );
+    cam.lookAt(this.look);
+    if (Math.abs(cam.fov - this.fov) > 1e-3) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+  }
+}

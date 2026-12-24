@@ -1,0 +1,77 @@
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Kit } from '../../keepers';
+import type { KeeperApi, KeeperFrame } from '../types';
+import { buildSkeleton, setProfile } from './skeleton';
+import { buildVisuals, type Visuals } from './visuals';
+import { KeeperBrain } from './brain';
+import { CH } from './poses';
+import { useQuality } from '../quality';
+import { loadAnna } from './annaLoad';
+import { AnnaRig, annaDims } from './annaRig';
+
+/** KeeperApi plus lab/debug extras. */
+export interface KeeperHandle extends KeeperApi { reset(seed?: number): void; brain(): KeeperBrain; rig(): AnnaRig | null; }
+export type Character = 'anna' | 'cartoon';
+
+const urlChar = (): Character | null => { try { const c = new URLSearchParams(location.search).get('char'); return c === 'cartoon' || c === 'anna' ? c : null; } catch { return null; } };
+
+/**
+ * The goalkeeper. One procedural joint hierarchy + brain (state machine, springs, IK, colliders) drives either the
+ * cartoon meshes or Anna, the skinned glTF model (cartoon is the fallback while she loads or if loading fails).
+ * `?char=cartoon|anna` overrides the prop. The game loop drives it via the ref.
+ */
+export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character }>(function Keeper({ kit, character }, ref) {
+  const want: Character = urlChar() ?? character ?? 'anna';
+  const [gltf, setGltf] = useState<GLTF | null>(null);
+  useEffect(() => { if (want === 'anna') loadAnna().then(setGltf).catch((e) => console.warn('Anna failed to load, using the cartoon keeper', e)); }, [want]);
+  const mode: Character = want === 'anna' && gltf ? 'anna' : 'cartoon';
+  const q = useQuality();
+  const kitRef = useRef(kit); kitRef.current = kit;
+
+  const body = useMemo(() => {
+    setProfile(mode === 'anna' ? annaDims(gltf!.scene) : null);
+    const sk = buildSkeleton();
+    return { sk, brain: new KeeperBrain(sk, 7, mode) };
+  }, [mode, gltf]);
+  const brain = useRef<KeeperBrain>(body.brain); const lastBody = useRef(body);
+  if (lastBody.current !== body) { lastBody.current = body; brain.current = body.brain; }
+  const sk = body.sk;
+
+  const rig = useMemo(() => (mode === 'anna' ? new AnnaRig(gltf!.scene, sk, kitRef.current) : null), [mode, gltf, sk]);
+  useEffect(() => () => rig?.dispose(), [rig]);
+  const vis = useRef<Visuals | null>(null);
+  useLayoutEffect(() => {
+    if (mode !== 'cartoon') return;
+    vis.current = buildVisuals(sk, kitRef.current, q);
+    return () => { vis.current?.dispose(); vis.current = null; };
+  }, [sk, q, mode]);
+  useLayoutEffect(() => { vis.current?.setKit(kit); rig?.setKit(kit); }, [kit, rig]);
+
+  useImperativeHandle(ref, () => ({
+    update(dt: number, f: KeeperFrame) {
+      const b = brain.current; b.update(dt, f);
+      if (rig) { rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt); rig.fitColliders(b.caps, b.prevMid, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch); }
+      else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
+    },
+    colliders: () => brain.current.caps,
+    shot: (p) => brain.current.shot(p),
+    touched: (e) => brain.current.touched(e),
+    outcome: (r) => brain.current.outcome(r),
+    headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
+    root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
+    reset: (seed = 7) => { brain.current = new KeeperBrain(sk, seed, mode); },
+    brain: () => brain.current,
+    rig: () => rig,
+  }), [sk, rig, mode]);
+
+  if (import.meta.env.DEV) (window as unknown as { __keeperBrain?: () => KeeperBrain }).__keeperBrain = () => brain.current;
+  return (
+    <>
+      <primitive object={sk.root} />
+      {rig && <primitive object={rig.group} />}
+    </>
+  );
+});
+export default Keeper;

@@ -1,0 +1,274 @@
+# Builds a keeper character in Blender with MPFB. Runs *inside* Blender (sent over the MCP add-on socket by
+# tools/keeper/bl.py). Character presets live in characters.json next to this file.
+#
+#   python3 tools/keeper/bl.py tools/keeper/build.py anna              # build (no export)
+#   python3 tools/keeper/bl.py tools/keeper/build.py anna EXPORT=1     # build + export src/assets/keeper/anna.glb
+#
+# Everything is regenerated from scratch each run, so the preset + this script are the source of truth.
+import bpy, bmesh, json, math, os
+from mathutils import Vector
+
+REPO = os.environ.get('KEEPER_REPO') or r'\\wsl.localhost\Ubuntu-24.04\home\bjorn\repos\handbollsmatte'
+HERE = os.path.join(REPO, 'tools', 'keeper')
+CHAR = os.environ.get('KEEPER_CHAR', 'anna')
+
+from bl_ext.blender_org.mpfb.services.humanservice import HumanService
+from bl_ext.blender_org.mpfb.services.locationservice import LocationService
+from bl_ext.blender_org.mpfb.services.targetservice import TargetService
+from bl_ext.blender_org.mpfb.services.exportservice import ExportService
+from bl_ext.blender_org.mpfb.services.clothesservice import ClothesService
+from bl_ext.blender_org.mpfb.entities.clothes.mhclo import Mhclo
+
+USER = LocationService.get_user_data()
+UNITS = os.path.join(LocationService.get_mpfb_data(), 'targets', 'expression', 'units', 'caucasian')
+def asset(kind, name, ext='mhclo'):
+    return os.path.join(USER, kind, name, f'{name}.{ext}')
+
+# Face shapes exported as morph targets: name -> MPFB expression units (FACS-like) and weights.
+# The game mixes these into moods (laugh = smile + mouthOpen + squint, ...).
+EXPRESSIONS = {
+    'eyeBlinkL': {'eye-left-closure': 1}, 'eyeBlinkR': {'eye-right-closure': 1},
+    'eyeSquint': {'eye-left-slit': 1, 'eye-right-slit': 1},
+    'eyeWide': {'eye-left-opened-up': 1, 'eye-right-opened-up': 1},
+    'browUp': {'eyebrows-left-up': 1, 'eyebrows-right-up': 1},
+    'browDown': {'eyebrows-left-down': 1, 'eyebrows-right-down': 1},
+    'browInnerUp': {'eyebrows-left-inner-up': 1, 'eyebrows-right-inner-up': 1},
+    'mouthSmile': {'mouth-corner-puller': 1},
+    'mouthOpen': {'mouth-open': 1},
+    'mouthFrown': {'mouth-depression': 1},
+    'mouthPucker': {'mouth-pursing': 1},
+    'mouthStretch': {'mouth-retraction': 1},
+    'noseSneer': {'nose-left-elevation': 1, 'nose-right-elevation': 1},
+}
+
+
+def clear_scene():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images):
+        for b in list(coll):
+            if b.users == 0: coll.remove(b)
+
+
+def build_body(c):
+    h = HumanService.create_human(macro_detail_dict=c['macro'], feet_on_ground=True, scale=0.1)
+    h.name = c['name'] + '.body'
+    HumanService.add_builtin_rig(h, 'game_engine')  # rig first, so every asset below gets skin weights
+    HumanService.set_character_skin(asset('skins', c['skin'], 'mhmat'), h, skin_type='ENHANCED_SSS')
+    eyes = HumanService.add_mhclo_asset(os.path.join(USER, 'eyes', 'high-poly', 'high-poly.mhclo'), h, asset_type='Eyes', subdiv_levels=0)
+    iris = bpy.data.images.load(os.path.join(USER, 'eyes', 'materials', f"{c.get('eyes_material', 'brown')}_eye.png"), check_existing=True)
+    for n in eyes.data.materials[0].node_tree.nodes:
+        if n.type == 'TEX_IMAGE': n.image = iris
+    for kind, key, typ in (('eyebrows', 'eyebrows', 'Eyebrows'), ('eyelashes', 'eyelashes', 'Eyelashes'), ('hair', 'hair', 'Hair')):
+        HumanService.add_mhclo_asset(asset(kind, c[key]), h, asset_type=typ, subdiv_levels=0)
+    HumanService.add_mhclo_asset(asset('teeth', 'teeth_base'), h, asset_type='Teeth', subdiv_levels=0)
+    HumanService.add_mhclo_asset(asset('tongue', 'tongue01'), h, asset_type='Tongue', subdiv_levels=0)
+    HumanService.add_mhclo_asset(asset('clothes', c['shoes']), h, asset_type='Clothes', subdiv_levels=0)
+    return h
+
+
+def add_expressions(h):
+    """Bake the phenotype, then add the expression shape keys and carry them over to brows/lashes/teeth."""
+    TargetService.bake_targets(h)
+    h.shape_key_add(name='Basis', from_mix=False)
+    for name, units in EXPRESSIONS.items():
+        for u in units:  # load each unit at 0, then merge into one named key
+            TargetService.load_target(h, os.path.join(UNITS, f'{u}.target.gz'), weight=0.0, name='u_' + u)
+        kb = h.data.shape_keys.key_blocks
+        key = h.shape_key_add(name=name, from_mix=False)
+        basis = kb['Basis']
+        for i in range(len(key.data)):
+            d = Vector()
+            for u, w in units.items():
+                d += (kb['u_' + u].data[i].co - basis.data[i].co) * w
+            key.data[i].co = basis.data[i].co + d
+        for u in units:
+            h.shape_key_remove(kb['u_' + u])
+    # transfer to fitted children (same scheme as MPFB's FaceService.interpolate_targets)
+    kb = h.data.shape_keys.key_blocks
+    basis = [v.co.copy() for v in kb['Basis'].data]
+    for child in h.parent.children_recursive:
+        if child == h or child.type != 'MESH': continue
+        path = ClothesService.find_clothes_absolute_path(child)
+        if not path or any(k in path for k in ('shoes', 'hair', 'ponytail', 'eyes')): continue
+        m = Mhclo(); m.load(path)
+        if not child.data.shape_keys: child.shape_key_add(name='Basis', from_mix=False)
+        for name in EXPRESSIONS:
+            src = kb[name]; moved = []
+            for ci, mp in m.verts.items():
+                if ci >= len(child.data.vertices): continue
+                (v0, v1, v2), (w0, w1, w2) = mp['verts'], mp['weights']
+                off = (src.data[v0].co - basis[v0]) * w0 + (src.data[v1].co - basis[v1]) * w1 + (src.data[v2].co - basis[v2]) * w2
+                if off.length > 2e-4: moved.append((ci, off))
+            if not moved: continue
+            k = child.shape_key_add(name=name, from_mix=False)
+            for ci, off in moved: k.data[ci].co = child.data.vertices[ci].co + off
+    # tongue out: slide the tongue forward/down (combine with mouthOpen in the game)
+    tongue = next(o for o in h.parent.children_recursive if 'tongue' in o.name)
+    if not tongue.data.shape_keys: tongue.shape_key_add(name='Basis', from_mix=False)
+    k = tongue.shape_key_add(name='tongueOut', from_mix=False)
+    tip_y = min(v.co.y for v in tongue.data.vertices)
+    for i, v in enumerate(tongue.data.vertices):
+        f = max(0.0, 1 - (v.co.y - tip_y) / 0.06)  # front of the tongue moves most
+        k.data[i].co = v.co + Vector((0, -0.045 * f, -0.012 * f))
+
+
+def weights(obj):
+    """Per-vertex dict of bone-group weights."""
+    names = {g.index: g.name for g in obj.vertex_groups}
+    out = []
+    for v in obj.data.vertices:
+        out.append({names[g.group]: g.weight for g in v.groups if g.weight > 0.01})
+    return out
+
+
+def bone_t(rig, bone, co):
+    """Parameter of point co along a bone (0 at head, 1 at tail)."""
+    b = rig.data.bones[bone]
+    a, t = b.head_local, b.tail_local
+    ab = t - a
+    return (co - a).dot(ab) / ab.length_squared
+
+
+def make_kit(h, c):
+    """Cut jersey, shorts and socks out of the body with clean plane cuts, push them out a little,
+    give them kit masks + number UVs, and remove the skin they cover."""
+    rig = h.parent
+    B = rig.data.bones
+    W = weights(h)
+    pelvis_z = B['pelvis'].head_local.z
+    neck = B['neck_01'].head_local
+    hem_z = pelvis_z + 0.01                           # jersey ends at the hips, over the top of the shorts
+    waist_z = B['spine_01'].head_local.z + 0.02       # shorts go up under the jersey
+    sleeve_t, shorts_t, socks_t = c.get('sleeve', 0.55), c.get('shorts_len', 0.45), c.get('socks_top', 0.12)
+
+    def wsum(w, *names): return sum(w.get(n, 0) for n in names)
+    def armw(w, s): return sum(v for k, v in w.items() if k.endswith('_' + s) and not k.startswith(('thigh', 'calf', 'foot', 'ball', 'clavicle')))
+    def legw(w, s): return wsum(w, f'thigh_{s}', f'calf_{s}', f'foot_{s}', f'ball_{s}')
+    def axis(bone, t):
+        b = B[bone]; d = (b.tail_local - b.head_local)
+        return b.head_local + d * t, d.normalized()
+
+    # cut planes: (point, normal pointing at the part to remove, which verts the cut may remove)
+    neck_co, neck_no = Vector((0, neck.y - 0.02, neck.z + 0.015)), Vector((0, -0.6, 1)).normalized()  # crew neck, lower in front (characters face -Y)
+    planes = {
+        'jersey': [((0, 0, hem_z), Vector((0, 0, -1)), lambda w, co: True),
+                   (neck_co, neck_no, lambda w, co: True)] +
+                  [(*axis(f'upperarm_{s}', sleeve_t), (lambda s: lambda w, co: armw(w, s) > 0.3)(s)) for s in 'lr'],
+        'shorts': [((0, 0, waist_z), Vector((0, 0, 1)), lambda w, co: True)] +
+                  [(*axis(f'thigh_{s}', shorts_t), (lambda s: lambda w, co: legw(w, s) > 0.3)(s)) for s in 'lr'],
+        'socks': [(axis(f'calf_{s}', socks_t)[0], -axis(f'calf_{s}', socks_t)[1], (lambda s: lambda w, co: legw(w, s) > 0.3)(s)) for s in 'lr'],
+    }
+    coarse = {  # rough region first (generous), the planes then give the exact edges
+        'jersey': lambda w, co: co.z < neck.z + 0.12 and co.z > hem_z - 0.05 and max(legw(w, 'l'), legw(w, 'r')) < 0.5
+                  and wsum(w, *[k for k in w if k.startswith(('hand', 'index', 'middle', 'ring', 'pinky', 'thumb', 'lowerarm'))]) < 0.3,
+        'shorts': lambda w, co: co.z < waist_z + 0.05 and wsum(w, 'spine_02', 'spine_03') < 0.5 and max(wsum(w, 'calf_l'), wsum(w, 'calf_r')) < 0.3
+                  and max(armw(w, 'l'), armw(w, 'r')) < 0.2,
+        'socks': lambda w, co: max(wsum(w, 'calf_l', 'foot_l'), wsum(w, 'calf_r', 'foot_r')) > 0.4,
+    }
+    push = {'jersey': 0.010, 'shorts': 0.013, 'socks': 0.004}
+
+    pieces = {}
+    for name in ('jersey', 'shorts', 'socks'):
+        ob = h.copy(); ob.data = h.data.copy(); ob.name = f'{c["name"]}.{name}'
+        bpy.context.collection.objects.link(ob)
+        ob.shape_key_clear()
+        for m in list(ob.modifiers):
+            if m.type != 'ARMATURE': ob.modifiers.remove(m)
+        bm = bmesh.new(); bm.from_mesh(ob.data)
+        dl = bm.verts.layers.deform.verify()
+        gname = {g.index: g.name for g in ob.vertex_groups}
+        wof = lambda v: {gname[k]: x for k, x in v[dl].items() if x > 0.01}
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not coarse[name](wof(v), v.co)], context='VERTS')
+        for co, no, may in planes[name]:
+            co = Vector(co)
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, dist=1e-5)
+            gone = [v for v in bm.verts if (v.co - co).dot(no) > 1e-4 and may(wof(v), v.co)]
+            bmesh.ops.delete(bm, geom=gone, context='VERTS')
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+        bm.normal_update()
+        bottom = min((v.co.z for v in bm.verts), default=0)
+        for v in bm.verts:
+            d = push[name]
+            if name == 'shorts': d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
+            if name == 'jersey' and v.co.z < pelvis_z + 0.25: d += 0.012 * min(1, (pelvis_z + 0.25 - v.co.z) / 0.2)  # looser at the waist
+            v.co += v.normal * d
+        bm.to_mesh(ob.data); bm.free()
+        ob.data.materials.clear()
+        mat = bpy.data.materials.get(f'kit_{name}') or bpy.data.materials.new(f'kit_{name}')
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes.get('Principled BSDF'); bsdf.inputs['Base Color'].default_value = (1, 1, 1, 1); bsdf.inputs['Roughness'].default_value = 0.7
+        ob.data.materials.append(mat)
+        sol = ob.modifiers.new('thickness', 'SOLIDIFY'); sol.thickness = 0.003; sol.offset = 1; sol.use_rim = True
+        bpy.context.view_layer.objects.active = ob
+        with bpy.context.temp_override(object=ob, active_object=ob):
+            bpy.ops.object.modifier_move_to_index(modifier='thickness', index=0)
+            bpy.ops.object.modifier_apply(modifier='thickness')
+        pieces[name] = ob
+
+    # kit mask (vertex colour): R = main colour, G = sleeve colour, B = trim at the hems
+    j = pieces['jersey']
+    attr = j.data.color_attributes.new('kitmask', 'BYTE_COLOR', 'POINT')
+    JW = weights(j)
+    bm = bmesh.new(); bm.from_mesh(j.data); bm.verts.ensure_lookup_table()
+    dist = {v.index: 0.0 for v in bm.verts if v.is_boundary}
+    frontier = list(dist)
+    while frontier:  # rough geodesic distance from the hems
+        nxt = []
+        for i in frontier:
+            for e in bm.verts[i].link_edges:
+                o = e.other_vert(bm.verts[i]).index
+                dd = dist[i] + e.calc_length()
+                if dd < 0.03 and dd < dist.get(o, 9): dist[o] = dd; nxt.append(o)
+        frontier = nxt
+    bm.free()
+    for i, v in enumerate(j.data.vertices):
+        arm = min(1, max(armw(JW[i], 'l'), armw(JW[i], 'r')) * 1.6)
+        trim = 1.0 if dist.get(i, 9) < 0.016 else 0.0
+        attr.data[i].color = ((1 - arm) * (1 - trim), arm * (1 - trim), trim, 1)
+
+    # number UVs: front (u 0..0.5) and back (u 0.5..1) boxes, in metres around the chest
+    chest_z = B['spine_03'].head_local.z
+    uv = j.data.uv_layers.new(name='number')
+    for poly in j.data.polygons:
+        back = poly.normal.y > 0  # MPFB characters face -Y
+        for li in poly.loop_indices:
+            co = j.data.vertices[j.data.loops[li].vertex_index].co
+            if back: u, vv = 0.5 + 0.5 * ((-co.x + 0.13) / 0.26), (co.z - (chest_z - 0.2)) / 0.26
+            else: u, vv = 0.5 * ((co.x + 0.06) / 0.12), (co.z - (chest_z + 0.01)) / 0.12
+            uv.data[li].uv = (u, vv)
+
+    # remove skin the kit covers (with a margin so nothing peeks through at the hems while moving)
+    def covered(w, co):
+        torso = wsum(w, 'head', 'neck_01') < 0.05 and co.z > hem_z + 0.04 and (co - neck_co).dot(neck_no) < -0.035 \
+            and all(not (armw(w, s) > 0.3) or (co - axis(f'upperarm_{s}', sleeve_t)[0]).dot(axis(f'upperarm_{s}', sleeve_t)[1]) < -0.05 for s in 'lr') \
+            and max(legw(w, 'l'), legw(w, 'r')) < 0.3 and all(armw(w, s) < 0.05 or wsum(w, f'upperarm_{s}') > 0.5 for s in 'lr')
+        hips = co.z < waist_z - 0.03 and wsum(w, 'spine_02', 'spine_03') < 0.3 and all(
+            legw(w, s) < 0.3 or (co - axis(f'thigh_{s}', shorts_t)[0]).dot(axis(f'thigh_{s}', shorts_t)[1]) < -0.05 for s in 'lr') \
+            and max(wsum(w, 'calf_l'), wsum(w, 'calf_r')) < 0.1
+        return torso or hips
+    gone = {i for i, v in enumerate(h.data.vertices) if covered(W[i], v.co)}
+    bm = bmesh.new(); bm.from_mesh(h.data); bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.index in gone for v in f.verts)], context='FACES_ONLY')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(h.data); bm.free()
+    return pieces
+
+
+def main():
+    chars = json.load(open(os.path.join(HERE, 'characters.json')))
+    c = chars[CHAR]
+    clear_scene()
+    h = build_body(c)
+    add_expressions(h)
+    ExportService.bake_modifiers_remove_helpers(h, bake_masks=True)
+    pieces = make_kit(h, c)
+    for o in bpy.data.objects:  # Blender 5 creates shape keys at 1.0
+        if o.type == 'MESH' and o.data.shape_keys:
+            for k in o.data.shape_keys.key_blocks: k.value = 0.0
+    rig = h.parent
+    print('body', len(h.data.vertices), 'verts,', len(h.data.shape_keys.key_blocks) - 1, 'shape keys; kit',
+          {k: len(o.data.vertices) for k, o in pieces.items()}, 'rig', len(rig.data.bones), 'bones')
+
+
+main()
