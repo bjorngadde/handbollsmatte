@@ -6,7 +6,7 @@ import { KEEPER_HOME } from '../constants';
 import { ground } from './recover';
 import { contactHand } from './saves';
 import { GOAL_HALF } from '../constants';
-import { rampG, type Plan } from './plan';
+import { LEVEL, rampG, type Plan } from './plan';
 import type { KeeperBrain } from './brain';
 
 const wrap = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
@@ -56,13 +56,17 @@ export class KeeperClips {
       return;
     }
     if (this.stage === 1) { // a save clip: the anchor stays where she started, the brain's root follows the clip (post())
-      if (this.follow) { L.anchor.x = b.x; L.anchor.z = b.z; } else { L.anchor.x = this.x0; L.anchor.z = this.z0; }
+      const s = b.t - b.shotT;
+      if (this.follow && pl) { const tC = pl.tC - this.shift + (pl.wrong ? 0.13 : 0), u = smooth((s - (tC - 0.55)) / 0.4); L.anchor.x = b.x + this.ox * u; L.anchor.z = b.z + this.oz * u; } else if (this.follow) { L.anchor.x = b.x; L.anchor.z = b.z; } else { L.anchor.x = this.x0; L.anchor.z = this.z0; }
       L.anchor.yaw = b.rootYaw();
-      const c = this.saveClip!, s = b.t - b.shotT;
-      if (pl) for (let i = 0; i < 2; i++) { // last 0.2 s before contact: the reaching hand is steered to where the ball really is
-        const r = L.reach[i]; const ok = contactHand(pl, i, this.tmp);
-        const tC = pl.tC - this.shift + (pl.wrong ? 0.13 : 0), w = ok ? smooth((s - (tC - 0.3)) / 0.12) * (1 - smooth((s - tC - 0.02) / 0.14)) : 0;
-        r.w = w; if (ok) r.t.copy(this.tmp); r.max = this.follow ? 0.8 : 0.55;
+      const c = this.saveClip!;
+      if (pl) { // before contact the reaching hands are steered to where the ball really will be (and held there a moment: the ball may arrive a touch early or late)
+        const tC = pl.tC - this.shift + (pl.wrong ? 0.13 : 0), w = (FX.reachIK ? 1 : 0) * smooth((s - (tC - 0.4)) / 0.15) * (1 - smooth((s - tC - 0.1) / 0.2));
+        const wide = this.follow; // in place: both hands go wide of the intercept, covering the error of her read (as the procedural arms-out block does)
+        for (let i = 0; i < 2; i++) {
+          const ok = contactHand(pl, i, this.tmp), r = L.reach[i]; r.max = wide ? 1.1 : 0.6;
+          if (wide) { r.t.copy(pl.P); r.t.x = this.fixW * (this.xc + (i ? 1 : -1) * 0.6) + (1 - this.fixW) * (pl.P.x + (i ? 1 : -1) * 0.25); r.t.y += (i ? 0.1 : -0.1); r.w = w; } else if (ok) { r.t.copy(this.tmp); r.w = w; } else r.w = 0;
+        }
       }
       L.feetLock = L.clipTime > (c.contactT ?? 0) + 1.5;
       if (b.pending) this.finish(true);
@@ -79,7 +83,7 @@ export class KeeperClips {
       if (L.remaining < 0.3 + 0.001) this.finish(false);
     }
   }
-  private tmp = new THREE.Vector3(); private shift = 0; private follow = false; missV = ''; kxDbg = 0; miss = -1; private missAt = -1; private tmp2 = new THREE.Vector3();
+  private tmp = new THREE.Vector3(); private shift = 0; private follow = false; missV = ''; kxDbg = 0; ox = 0; oz = 0; xc = 0; fixW = 0.5; miss = -1; private missAt = -1; private tmp2 = new THREE.Vector3();
   /** after layer.update(): the brain's root follows the clip's pelvis */
   post() {
     const pl = this.b.plan;
@@ -120,6 +124,8 @@ export class KeeperClips {
     }
     if (!best) return false;
     const c = best.c, r = this.reachOf(c), lat = Math.abs(r[0]) > 0.7;
+    this.ox = 0; this.oz = 0; this.xc = xEnd; this.fixW = clamp(LEVEL[b.level].err / 0.75, 0, 1) * 0.9; // the worse her read, the more the hands stay wide of the body instead of trusting the aim
+    if (!lat) { this.ox = clamp(pl.P.x - xEnd - r[0], -0.4, 0.4); this.oz = clamp(pl.P.z - b.z - r[2], -0.35, 0.45); } // in place: slide / step the whole clip so its hands pass through the ball's path
     this.miss = -1; this.missAt = -1; pl.clip = lat; this.follow = !lat; this.saveClip = c; this.saveName = c.name;
     this.x0 = b.x; this.z0 = b.z;
     const dc = Math.abs(c.dContact.x), kx = lat ? clamp((Math.abs(ex) - Math.max(0, Math.abs(r[0]) - dc)) / Math.max(0.1, dc), 0, 1) : 1;

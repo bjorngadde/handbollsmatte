@@ -183,12 +183,28 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
         for (const [x, y] of shots) { A().reset(40); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false; for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); const d = A().clipDir()!; out.push(`${x},${y} ${sim.touchedOnce ? 'SAVE' : 'miss'} ${d.saveName} d=${d.miss.toFixed(2)} ${d.missV}`); }
         sim.autoMood = true; reset(); return out;
       },
+      /** dev: near-body shots that were not saved: closest approach (gap to the nearest collider surface), when, and which clip */
+      nearMiss: (level: Level, N = 80) => {
+        sim.autoMood = false; sim.paused = true; sim.level = level; let r = 4242; const rnd = () => { r = (r * 1664525 + 1013904223) >>> 0; return r / 4294967296; }; const out: string[] = []; let saves = 0, n = 0;
+        const cl = new THREE.Vector3(), ab2 = new THREE.Vector3(), ap2 = new THREE.Vector3();
+        for (let i = 0; i < N; i++) {
+          const x = (rnd() * 2 - 1) * 0.5, y = 0.1 + rnd() * (GOAL_H - 0.2);
+          A().reset(i + 1); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false;
+          for (let k = 0; k < 40; k++) step(1 / 60); fire(x, y, 12, A());
+          let gap = 9, gapT = 0, part = '';
+          for (let k = 0; k < 80 && !sim.touchedOnce && !sim.result; k++) { step(1 / 60); for (const c of A().colliders()) { ab2.subVectors(c.b, c.a); const l2 = ab2.lengthSq(); ap2.subVectors(sim.ball.pos, c.a); cl.copy(c.a).addScaledVector(ab2, l2 > 1e-9 ? THREE.MathUtils.clamp(ap2.dot(ab2) / l2, 0, 1) : 0); const g = sim.ball.pos.distanceTo(cl) - c.r - BALL_R; if (g < gap) { gap = g; gapT = k / 60; part = c.part; } } }
+          n++; if (sim.touchedOnce) { saves++; continue; }
+          const b = A().brain(), pl = b.plan, d = A().clipDir()!;
+          out.push(`${x.toFixed(2)},${y.toFixed(2)} ${d.saveName || 'proc'} type=${pl?.type} gap=${gap.toFixed(2)}@${gapT.toFixed(2)}(${part}) tC=${pl?.tC.toFixed(2)} P=${pl?.P.x.toFixed(2)},${pl?.P.y.toFixed(2)} aim=${d.miss.toFixed(2)} ${pl ? '' : 'NOPLAN'}`);
+        }
+        sim.autoMood = true; reset(); return [`saves ${saves}/${n}`, ...out];
+      },
       /** dev: save grid (rows y, columns x), 3 seeds each: digits = saves; plus the clip chosen */
-      grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2]) => {
+      grid: (level: Level, clipsOn = true, xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2], ys = [1.9, 1.4, 1.0, 0.6, 0.2], seeds = 3) => {
         sim.autoMood = false; sim.paused = true; sim.level = level; setFx({ clips: clipsOn }); const rows: string[] = [];
         for (const y of ys) { const cells: string[] = [];
           for (const x of xs) { let n = 0, nm = '';
-            for (let k = 0; k < 3; k++) { A().reset(40 + k); sim.t = 0; sim.mood = 'idle'; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
+            for (let k = 0; k < seeds; k++) { A().reset(40 + k); sim.t = 0; sim.mood = 'idle'; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
               for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); if (sim.touchedOnce) n++; if (k === 0) nm = (A().clipDir()?.saveName || 'proc').replace('save_', '').slice(0, 9); }
             cells.push(`${n}:${nm}`.padEnd(13)); }
           rows.push(`y=${y} ` + cells.join(' ')); }
@@ -212,7 +228,7 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
         };
         const out: Record<string, MetricRun> = {}; sim.autoMood = false; sim.paused = true;
         for (const n of names ?? Object.keys(SC)) {
-          const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain(), 50, (i) => !!A().clips()?.footLocked(i));
+          const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain(), 50, (i) => !!A().clips()?.footLocked(i), () => !!A().clips()?.cur);
           reset(); for (let i = 0; i < 60; i++) { step(1 / 60); m.sample(1 / 60, false); } // settle (not measured)
           m.reset(); sim.ev = ev; if (ev?.kind === 'mood') sim.mood = ev.m; if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
           for (let i = 0; i < Math.round(T * 60); i++) { step(1 / 60); m.sample(1 / 60, true); }

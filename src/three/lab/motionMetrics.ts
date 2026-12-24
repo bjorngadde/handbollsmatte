@@ -5,7 +5,7 @@ import type { KeeperBrain } from '../keeper/brain';
 export interface MetricRun { maxW: number; maxBone: string; top: [string, number][]; pops: number; log: string[]; floorSlide: number; sunk: number; slide: number; plantedFrames: number; footV: number; minFootY: number; frames: number }
 
 /** Dev-only: samples a rig every frame (call after the keeper updated) -> max angular velocity per bone (rad/s) and foot slide while planted (m). */
-export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW = 50, locked?: (i: number) => boolean) {
+export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW = 50, locked?: (i: number) => boolean, clipOn?: () => boolean) {
   const names = [...rig.bones.keys()].filter((n) => !/^(index|middle|ring|pinky|thumb)_|^spring_/.test(n));
   const prev = new Map<string, THREE.Quaternion>(), maxW = new Map<string, number>();
   const feet = ['foot_r', 'foot_l'].map((n) => ({ b: rig.bone(n), p: new THREE.Vector3(), has: false, was: false }));
@@ -24,7 +24,8 @@ export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW 
       if (measure) { r.frames++; if (pop) r.pops++; }
       feet.forEach((f, i) => {
         f.b.getWorldPosition(v);
-        const planted = b.plantW.x > 0.9 && b.feet[i].swing < 0 && b.feet[i].hold <= 0 && b.feet[i].lift < 0.002 && !b.ex.kick[i] && !b.ex.kickLift[i] && b.phase !== 'air' && b.phase !== 'land' || !!locked?.(i);
+        const pp = b.plantW.x > 0.9 && b.feet[i].swing < 0 && b.feet[i].hold <= 0 && b.feet[i].lift < 0.002 && !b.ex.kick[i] && !b.ex.kickLift[i] && b.phase !== 'air' && b.phase !== 'land';
+        const planted = clipOn?.() ? !!locked?.(i) : pp || !!locked?.(i);
         if (measure) {
           r.minFootY = Math.min(r.minFootY, v.y); if (v.y < 0.03) r.sunk++;
           if (f.has && f.p.y < 0.105 && v.y < 0.105) r.floorSlide += Math.hypot(v.x - f.p.x, v.z - f.p.z);

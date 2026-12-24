@@ -169,12 +169,13 @@ export class ClipLibrary {
     for (let f = 0; f < c.n; f++) for (let k = 0; k < 2; k++) {
       const g = Math.min(c.n - 1, f + 1), e = Math.max(0, f - 1), dt = Math.max(1, g - e) / c.info.fps;
       const v = Math.hypot(x[g * 4 + k * 2] - x[e * 4 + k * 2], x[g * 4 + k * 2 + 1] - x[e * 4 + k * 2 + 1]) / dt;
-      raw[f * 2 + k] = h[f * 2 + k] < ankle0 + 0.07 && v < 0.45 ? 1 : 0;
+      raw[f * 2 + k] = h[f * 2 + k] < ankle0 + 0.045 && v < 0.3 ? 1 : 0;
     }
     // drop planted runs shorter than 4 frames
     for (let k = 0; k < 2; k++) for (let f = 0; f < c.n;) {
       if (!raw[f * 2 + k]) { f++; continue; } let e = f; while (e < c.n && raw[e * 2 + k]) e++;
-      if (e - f < 4) for (let j = f; j < e; j++) raw[j * 2 + k] = 0;
+      if (e - f < 8) for (let j = f; j < e; j++) raw[j * 2 + k] = 0;
+      else { for (let j = f; j < Math.min(e, f + 2); j++) raw[j * 2 + k] = 0; for (let j = Math.max(f, e - 4); j < e; j++) raw[j * 2 + k] = 0; } // plant a beat after the foot lands, release before it lifts
       f = e;
     }
     c.plant = raw;
@@ -260,7 +261,7 @@ export interface PlayOpts {
 }
 
 const BIG_R: [string, number][] = [['pelvis', 0.1], ['spine_01', 0.1], ['spine_03', 0.11], ['head', 0.1], ['lowerarm_l', 0.04], ['lowerarm_r', 0.04], ['hand_l', 0.04], ['hand_r', 0.04], ['calf_l', 0.06], ['calf_r', 0.06], ['foot_l', 0.05], ['foot_r', 0.05], ['ball_l', 0.03], ['ball_r', 0.03], ['thigh_l', 0.08], ['thigh_r', 0.08]];
-const _v = V3(), _w = V3(), _hip = V3(), _knee = V3(), _ank = V3(), _tgt = V3(), _kn2 = V3(), _ax = V3(), _pole = V3();
+const _goal = V3(), _goal2 = V3(), _v = V3(), _w = V3(), _hip = V3(), _knee = V3(), _ank = V3(), _tgt = V3(), _kn2 = V3(), _ax = V3(), _pole = V3();
 const _q1 = Q(), _q2 = Q(), _q3 = Q(), _q4 = Q(), _q5 = Q(), _qi = Q(), _s1 = Q(), _s2 = Q(), _wth = Q(), _wca = Q(), _wft = Q(), _pq = Q(), _u = V3();
 
 /** Plays one clip at a time on a rig (a new clip inertialises from whatever is on screen: that is the cross-fade). */
@@ -432,7 +433,7 @@ export class ClipLayer {
     // ---- ground + feet ----
     this.rig.group.updateMatrixWorld(true);
     if (this.ground && wp > 0.002) this.groundClamp(dt, wp);
-    this.armIK();
+    this.armIK(dt);
     this.footLock(dt, c);
   }
 
@@ -463,13 +464,19 @@ export class ClipLayer {
 
   /** feet the clip plants stay where they first touched (two-bone IK on the leg, the pelvis stays) */
   /** hand targets (world) the owner wants the arms to reach: blended in by `w`, the correction is clamped to `maxDist` so a clip never teleports a hand */
-  readonly reach = [0, 1].map(() => ({ w: 0, t: V3(), max: 0.35 }));
-  private armIK() {
+  readonly reach = [0, 1].map(() => ({ w: 0, t: V3(), max: 0.35, corr: V3() }));
+  private prevArm = new Map<THREE.Bone, THREE.Quaternion>();
+  private armIK(dt = 1 / 60) {
     for (let i = 0; i < 2; i++) {
-      const r = this.reach[i]; if (r.w < 0.01) continue;
-      const sd = i ? 'l' : 'r', hand = this.rig.bone(`hand_${sd}`);
-      hand.getWorldPosition(_ank); _tgt.subVectors(r.t, _ank); const d = _tgt.length(); if (d > r.max) _tgt.multiplyScalar(r.max / d);
-      this.solve2(this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand, _tgt.add(_ank), r.w * this.wc[i ? 'armL' : 'armR']);
+      const r = this.reach[i], sd = i ? 'l' : 'r', hand = this.rig.bone(`hand_${sd}`);
+      if (r.w < 0.01 && r.corr.lengthSq() < 1e-5) continue;
+      hand.getWorldPosition(_goal);
+      if (r.w >= 0.01) { _goal2.subVectors(r.t, _goal); const d = _goal2.length(); if (d > r.max) _goal2.multiplyScalar(r.max / d); _goal2.multiplyScalar(r.w); } else _goal2.set(0, 0, 0);
+      r.corr.lerp(_goal2, 0.3); // the correction itself is low-passed (and eased out the same way): the hand never jumps
+      const bones = [this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand];
+      if (r.corr.lengthSq() > 2.5e-5) this.solve2(this.rig.bone(`upperarm_${sd}`), this.rig.bone(`lowerarm_${sd}`), hand, _goal2.copy(r.corr).add(_goal), this.wc[i ? "armL" : "armR"]);
+      // safety net: a solver flip may not turn a joint faster than a human arm could
+      for (const b of bones) { const p = this.prevArm.get(b); if (p) { const dot = Math.min(1, Math.abs(p.dot(b.quaternion))), a = 2 * Math.acos(dot), mx = 45 * dt; if (a > mx) { _q1.copy(p).slerp(b.quaternion, mx / a); b.quaternion.copy(_q1); } } else this.prevArm.set(b, new THREE.Quaternion()); this.prevArm.get(b)!.copy(b.quaternion); }
     }
   }
   private footLock(dt: number, c: Clip) {
@@ -480,7 +487,7 @@ export class ClipLayer {
       const want = this.feetLock && gw > 0.5 && c.plantAt(t, i) === 1;
       if (want && !L.on) { L.on = true; L.t.copy(this.footW[i]); L.t.y = Math.max(L.t.y, this.rig.scale * 0.07); }
       if (!want) L.on = false;
-      L.w += ((L.on ? 1 : 0) - L.w) * (1 - Math.exp(-dt * (L.on ? 25 : 14)));
+      L.w = clamp(L.w + (L.on ? dt / 0.13 : -dt / 0.1), 0, 1); // blended in / out over ~0.1 s from wherever the foot is
       if (L.w < 0.01) continue;
       this.solveLeg(sd, L.t, L.w * gw);
       foot.getWorldPosition(this.footW[i]);
@@ -489,6 +496,7 @@ export class ClipLayer {
 
   /** world-space two-bone IK for thigh/calf/foot toward `target` (keeps the knee's bend side; the foot keeps its world rotation) */
   private solveLeg(sd: string, target: THREE.Vector3, w: number) { this.solve2(this.rig.bone(`thigh_${sd}`), this.rig.bone(`calf_${sd}`), this.rig.bone(`foot_${sd}`), target, w); }
+  private poles = new Map<THREE.Bone, THREE.Vector3>();
   private solve2(th: THREE.Bone, ca: THREE.Bone, ft: THREE.Bone, target: THREE.Vector3, w: number) {
     th.getWorldPosition(_hip); ca.getWorldPosition(_knee); ft.getWorldPosition(_ank);
     const La = _hip.distanceTo(_knee), Lb = _knee.distanceTo(_ank);
@@ -496,7 +504,11 @@ export class ClipLayer {
     const d0 = _tgt.length(); if (d0 < 1e-4) return;
     const d = clamp(d0, Math.abs(La - Lb) + 0.02, (La + Lb) * 0.999);
     _u.copy(_tgt).multiplyScalar(1 / d0);
-    _pole.subVectors(_knee, _hip); _pole.addScaledVector(_u, -_pole.dot(_u)); if (_pole.lengthSq() < 1e-8) _pole.set(0, 0, 1); _pole.normalize();
+    _pole.subVectors(_knee, _hip); _pole.addScaledVector(_u, -_pole.dot(_u));
+    const hint = this.poles.get(th) ?? this.poles.set(th, V3().set(0, 0, 1)).get(th)!;
+    const pl = _pole.length(), k = clamp((pl / La - 0.05) / 0.2, 0, 1); // a nearly straight limb has no reliable bend side: keep the last one and ease to the new
+    if (pl > 1e-6) _pole.multiplyScalar(1 / pl); else _pole.copy(hint);
+    _pole.multiplyScalar(k).addScaledVector(hint, 1 - k); if (_pole.lengthSq() < 1e-8) _pole.copy(hint); _pole.normalize(); hint.copy(_pole);
     const a = (La * La - Lb * Lb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, La * La - a * a));
     _kn2.copy(_hip).addScaledVector(_u, a).addScaledVector(_pole, h);
     th.getWorldQuaternion(_wth); ca.getWorldQuaternion(_wca); ft.getWorldQuaternion(_wft);
