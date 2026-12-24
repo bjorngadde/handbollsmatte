@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { STANDS, SEAT, rowPos, yawOf, type Stand } from './layout';
 import { personGeometry, type CrowdU } from './Crowd';
 import type { QualityConfig } from '../quality';
@@ -26,12 +27,12 @@ vec3 hairTone(float t) { float h = fract(t * 7.31); vec3 c = h < 0.3 ? vec3(0.1,
 `;
 const GLSL_COLOR = /* glsl */`
 // vertex colour = region mask: mix the per-instance shirt / skin / hair tints by it
-vec3 shirt = instanceColor.rgb, skin = skinTone(aRand.y) * 0.7, hair = hairTone(aRand.y), rest = vec3(0.03, 0.05, 0.1);
+vec3 shirt = instanceColor.rgb, skin = skinTone(aRand.y) * 0.7, hair = hairTone(aRand.y), rest = vec3(0.05, 0.07, 0.13);
 float mS = color.r, mK = color.g, mH = color.b, mR = clamp(1.0 - mS - mK - mH, 0.0, 1.0);
 vec3 ipc = instanceMatrix[3].xyz;
 float calm = 1.0 - 0.4 * (1.0 - smoothstep(2.0, 7.0, abs(ipc.x))) * (1.0 - smoothstep(-1.0, 0.0, ipc.z));
 float spark = aRand.w > 0.95 ? 2.2 : 1.0;
-vColor = (shirt * mS + skin * mK + hair * mH + rest * mR) * 0.42 * spark * calm * (1.0 - 0.8 * smoothstep(0.8, 7.5, ipc.y));
+vColor = (shirt * mS + skin * mK + hair * mH + rest * mR) * 0.6 * spark * calm * (1.0 - 0.8 * smoothstep(0.8, 7.5, ipc.y));
 `;
 const GLSL_MOVE = /* glsl */`
 vec3 transformed = vec3(position);
@@ -79,6 +80,11 @@ export function prepareVariant(g: THREE.BufferGeometry, cheer: THREE.BufferAttri
     d[i * 3 + k] = relative ? c : c - p;
   }
   out.setAttribute('aCheerD', new THREE.BufferAttribute(d, 3));
+  const ca = out.attributes.color;
+  if (ca && ca.itemSize !== 3) { // RGBA masks -> RGB so three declares vec3 vColor
+    const c3 = new Float32Array(ca.count * 3); for (let i = 0; i < ca.count; i++) c3.set([ca.getX(i), ca.getY(i), ca.getZ(i)], i * 3);
+    out.setAttribute('color', new THREE.BufferAttribute(c3, 3));
+  }
   if (!out.attributes.color) throw new Error('crowd variant without vertex colours');
   for (const k of Object.keys(out.attributes)) if (!['position', 'normal', 'color', 'aCheerD'].includes(k)) out.deleteAttribute(k);
   return out;
@@ -106,18 +112,15 @@ let loaded: Promise<THREE.BufferGeometry[] | null> | null = null;
 export function loadCrowdVariants(): Promise<THREE.BufferGeometry[] | null> {
   const url = Object.values(urls)[0];
   if (!url) return Promise.resolve(null);
-  return loaded ??= new GLTFLoader().loadAsync(url).then((gltf) => {
+  return loaded ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then((gltf) => {
     const out: THREE.BufferGeometry[] = [];
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       const idx = m.morphTargetDictionary?.cheer, mt = m.geometry.morphAttributes.position;
       if (idx === undefined || !mt?.[idx]) return;
-      const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld);
-      // morph deltas are rotated/scaled with the mesh transform too (relative), absolute targets are transformed like positions
-      const rel = m.geometry.morphTargetsRelative, tgt = mt[idx].clone();
-      const v = new THREE.Vector3();
-      for (let i = 0; i < tgt.count; i++) { v.fromBufferAttribute(tgt, i); if (rel) v.transformDirection(m.matrixWorld).multiplyScalar(1); else v.applyMatrix4(m.matrixWorld); tgt.setXYZ(i, v.x, v.y, v.z); }
+      // geometry only: node translations are preview offsets
+      const g = m.geometry, rel = g.morphTargetsRelative, tgt = mt[idx];
       try { out.push(prepareVariant(g, tgt, rel)); } catch (e) { console.warn('crowd variant skipped', e); }
     });
     return out.length ? out : null;
