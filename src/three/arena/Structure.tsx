@@ -11,8 +11,8 @@ export function Stands() {
   return <mesh geometry={geo}><meshStandardMaterial map={map} color="#6b7a96" roughness={0.9} metalness={0} /></mesh>;
 }
 
-const RIG_X = [-7.5, 0, 7.5], RIG_Z = [2, 10, 18, 26, 34, 42];
-const RIG_Y = 12.6;
+export const RIG_X = [-7.5, 0, 7.5], RIG_Z = [2, 10, 18, 26, 34, 42];
+export const RIG_Y = 12.6;
 
 /** Roof deck + trusses (dark), light rig frames and the emissive panels that bloom. */
 export function Roof() {

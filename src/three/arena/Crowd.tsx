@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STANDS, SEAT, rowPos, yawOf } from './layout';
 import type { QualityConfig } from '../quality';
+import { HeroCrowd, useCrowdVariants, zoneFor, inZone, type PeopleZone } from './CrowdPeople';
 
 /** Uniforms that drive every spectator: all animation lives in the vertex shader, zero per-frame CPU work per person. */
 export interface CrowdU {
@@ -100,7 +101,7 @@ const hash = (n: number) => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Mat
 const BLOCKS = ['#2a6db3', '#1d3f73', '#e9eef6', '#6fa8dc', '#c9d2e0', '#d64550', '#2a6db3', '#34495e'];
 const YEL = new THREE.Color('#f5c518'), BLK = new THREE.Color('#4a5060');
 
-function shirtFor(stand: string, x: number, r: number, i: number, c: THREE.Color) {
+export function shirtFor(stand: string, x: number, r: number, i: number, c: THREE.Color) {
   const blk = Math.floor(i / 6) * 131 + Math.floor(r / 3) * 17 + stand.length * 977;
   const home = stand === 'back' && Math.abs(x) < 9;
   if (hash(i * 13 + r * 29 + 5) < 0.3) c.set(BLOCKS[(hash(i * 3 + r * 11) * BLOCKS.length) | 0]);
@@ -111,7 +112,7 @@ function shirtFor(stand: string, x: number, r: number, i: number, c: THREE.Color
   c.multiplyScalar(0.75 + hash(i * 31 + r * 7 + 1) * 0.4);
 }
 
-function buildPeople(stands: typeof STANDS, near: boolean, fill: number, geo: THREE.BufferGeometry, u: CrowdU) {
+function buildPeople(stands: typeof STANDS, near: boolean, fill: number, geo: THREE.BufferGeometry, u: CrowdU, hero: PeopleZone | null = null) {
   const mats: THREE.Matrix4[] = [], cols: THREE.Color[] = [], rnd: number[] = [];
   const v = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
   let id = 1;
@@ -123,6 +124,7 @@ function buildPeople(stands: typeof STANDS, near: boolean, fill: number, geo: TH
       id++;
       if (hash(id * 7 + 3) > fill) continue;
       rowPos(s, r, s.a + SEAT * (i + 0.5) + (hash(id) - 0.5) * 0.1, v);
+      if (inZone(hero, s, r, v.x)) continue; // the detailed crowd sits here
       const m = new THREE.Matrix4().compose(v, q, one.setScalar(0.92 + hash(id + 11) * 0.2));
       mats.push(m); one.set(1, 1, 1);
       shirtFor(s.id, v.x, r, i, c); cols.push(c.clone());
@@ -180,12 +182,14 @@ transformed = vec3(transformed.x * cs - (transformed.y) * sn, transformed.x * sn
 }
 
 export function Crowd({ u, cfg }: { u: CrowdU; cfg: QualityConfig }) {
+  const variants = useCrowdVariants();
+  const hero = variants ? zoneFor(cfg) : null;
   const meshes = useMemo(() => {
     const full = personGeometry(cfg.crowdArms), lite = personGeometry(false);
-    const list = [buildPeople(STANDS, true, cfg.crowd, full, u), buildPeople(STANDS, false, cfg.crowd * 0.8, lite, u)];
+    const list = [buildPeople(STANDS, true, cfg.crowd, full, u, hero), buildPeople(STANDS, false, cfg.crowd * 0.8, lite, u)];
     list.push(buildFlags(cfg.crowd, u));
     return list;
-  }, [cfg.crowd, cfg.crowdArms, u]);
+  }, [cfg.crowd, cfg.crowdArms, u, hero?.rows, hero?.halfWidth]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => meshes.forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }), [meshes]);
-  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}</>;
+  return <>{meshes.map((m, i) => <primitive key={i} object={m} />)}{variants && hero && <HeroCrowd variants={variants} u={u} cfg={cfg} shirt={shirtFor} />}</>;
 }

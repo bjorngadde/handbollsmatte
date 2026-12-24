@@ -33,3 +33,4 @@ if __name__ == '__main__':
     res = r.get('result')
     out = res.get('result', res) if isinstance(res, dict) else res
     print(out if r.get('status') == 'success' else json.dumps(r, indent=1)[:4000])
+    sys.exit(0 if r.get('status') == 'success' else 1)

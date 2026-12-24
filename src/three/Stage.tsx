@@ -20,11 +20,11 @@ function Key({ size }: { size: number }) {
   useEffect(() => { light.current.target = target.current; }, []);
   return (
     <>
-      <object3D ref={target} position={[0, 0.8, 2.2]} />
+      <object3D ref={target} position={[0, 0.9, 1.0]} />
       <directionalLight
-        ref={light} key={size} position={[3.5, 11, 9]} intensity={2.6} color="#fff0dc" castShadow={size > 0}
-        shadow-mapSize={[size || 1, size || 1]} shadow-bias={-0.0003} shadow-normalBias={0.025} shadow-radius={3}
-        shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-6} shadow-camera-near={2} shadow-camera-far={26}
+        ref={light} key={size} position={[5, 10, 7]} intensity={2.7} color="#ffe9cf" castShadow={size > 0}
+        shadow-mapSize={[size || 1, size || 1]} shadow-bias={-0.0003} shadow-normalBias={0.025} shadow-radius={5} shadow-blurSamples={12}
+        shadow-camera-left={-4.2} shadow-camera-right={4.2} shadow-camera-top={4.2} shadow-camera-bottom={-3.4} shadow-camera-near={4} shadow-camera-far={20}
       />
     </>
   );
@@ -37,7 +37,7 @@ export default function Stage() {
 
   useEffect(() => {
     gl.toneMapping = TONE.three; gl.toneMappingExposure = EXPOSURE; gl.outputColorSpace = THREE.SRGBColorSpace;
-    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap; // VSM tried: light bleeding through the net; PCFSoft + radius is cleaner
     scene.environmentIntensity = 0.7;
   }, [gl, scene]);
   useEffect(() => { setDpr(Math.min(window.devicePixelRatio || 1, cfg.dprMax)); }, [setDpr, cfg.dprMax]);
@@ -55,9 +55,9 @@ export default function Stage() {
       <hemisphereLight args={['#c4d8ff', '#26406b', 0.85]} />
       <Key size={cfg.shadowMap} />
       {/* strong cool rim from behind the goal, a warm low fill from the shooter's side */}
-      <directionalLight position={[-6, 6, -9]} intensity={2.6} color="#6fa4ff" />
-      <directionalLight position={[7, 4, -7]} intensity={1.2} color="#8bb6ff" />
-      <directionalLight position={[-5, 3, 11]} intensity={0.5} color="#ffe2c2" />
+      <directionalLight position={[-6, 5, -9]} intensity={3.0} color="#6fa4ff" />
+      <directionalLight position={[7, 4, -7]} intensity={1.5} color="#8bb6ff" />
+      <directionalLight position={[-6, 2.5, 10]} intensity={0.55} color="#ffd8b4" />
       <Environment resolution={256} frames={1}>
         {/* the ceiling rigs: three rows of long panels */}
         {[-8, 0, 8].map((x) => [-7, 4, 15].map((z) => (

@@ -178,6 +178,60 @@ def drape(bm, skin, iterations, gap, nipple_groups=()):
     for v, p in zip(verts, co): v.co = p
 
 
+def collision_proxy(h):
+    """A copy of the whole body with the chest smoothed (no nipples), for the shirt to collide with."""
+    px = h.copy(); px.data = h.data.copy(); px.name = 'kit_collider'
+    bpy.context.collection.objects.link(px)
+    px.shape_key_clear()
+    for m in list(px.modifiers): px.modifiers.remove(m)
+    gi = {g.index for g in px.vertex_groups if g.name in ('nipple', 'nippleTip')}
+    bm = bmesh.new(); bm.from_mesh(px.data); bm.verts.ensure_lookup_table()
+    dl = bm.verts.layers.deform.active
+    area = {v.index for v in bm.verts if any(v[dl].get(g, 0) > 0.01 for g in gi)}
+    for _ in range(4): area |= {e.other_vert(bm.verts[i]).index for i in list(area) for e in bm.verts[i].link_edges}
+    co = {i: bm.verts[i].co.copy() for i in area}
+    for k in range(240):
+        lam = 0.6 if k % 2 == 0 else -0.62
+        co = {i: co[i] + (sum(((co.get(j) or bm.verts[j].co) for j in (e.other_vert(bm.verts[i]).index for e in bm.verts[i].link_edges)), Vector())
+                          / len(bm.verts[i].link_edges) - co[i]) * lam for i in area}
+    for i, p in co.items(): bm.verts[i].co = p
+    bm.to_mesh(px.data); bm.free()
+    return px
+
+
+def cloth_sim(ob, collider, pin_z, chest_z, hem_z, frames=50):
+    """Let the shirt hang for real: Blender cloth, pinned along the collar and the tops of the shoulders, falling
+    under gravity around the body. A sewn tee is a looser tube than the body, so the fabric is told to be up to a
+    quarter larger towards the hem; it then hangs from the bust instead of following the waist. The settled shape
+    is baked into the mesh."""
+    sc = bpy.context.scene
+    pin = ob.vertex_groups.new(name='pin'); grow = ob.vertex_groups.new(name='grow')
+    for v in ob.data.vertices:
+        pin.add([v.index], min(1.0, max(0.0, (v.co.z - pin_z) / 0.03)), 'REPLACE')
+        t = min(1.0, max(0.0, (chest_z - v.co.z) / max(0.05, chest_z - hem_z)))
+        grow.add([v.index], 1 - t * t * (3 - 2 * t), 'REPLACE')  # weight 1 = keep size (chest), 0 = grow (hem)
+    coll = collider.modifiers.new('kit_collision', 'COLLISION')
+    collider.collision.thickness_outer = 0.005
+    collider.collision.cloth_friction = 2
+    cm = ob.modifiers.new('cloth', 'CLOTH')
+    with bpy.context.temp_override(object=ob, active_object=ob):
+        bpy.ops.object.modifier_move_to_index(modifier='cloth', index=0)
+    st = cm.settings
+    st.quality = 8; st.mass = 0.2; st.air_damping = 2.0
+    st.tension_stiffness = st.compression_stiffness = 15; st.shear_stiffness = 5; st.bending_stiffness = 0.25
+    st.vertex_group_mass = 'pin'; st.pin_stiffness = 1.0
+    st.vertex_group_shrink = 'grow'; st.shrink_min = -0.2; st.shrink_max = 0.0  # shrink_max can't go negative
+    cs = cm.collision_settings; cs.collision_quality = 4; cs.distance_min = 0.005; cs.use_self_collision = False
+    cm.point_cache.frame_start, cm.point_cache.frame_end = 1, frames
+    for f in range(1, frames + 1): sc.frame_set(f)
+    with bpy.context.temp_override(object=ob, active_object=ob):
+        bpy.ops.object.modifier_apply(modifier='cloth')
+    collider.modifiers.remove(coll)
+    for n in ('pin', 'grow'):
+        if ob.vertex_groups.get(n): ob.vertex_groups.remove(ob.vertex_groups[n])
+    sc.frame_set(1)
+
+
 def make_kit(h, c):
     """Cut jersey, shorts and socks out of the body with clean plane cuts, push them out a little,
     give them kit masks + number UVs, and remove the skin they cover."""
@@ -240,7 +294,9 @@ def make_kit(h, c):
         bottom = min((v.co.z for v in bm.verts), default=0)
         for v in bm.verts:
             d = push[name]
-            if name == 'shorts': d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
+            if name == 'shorts':
+                d += 0.02 * max(0.0, 1 - (v.co.z - bottom) / 0.2) ** 2      # flare towards the hem
+                if v.co.z > hem_z - 0.03: d = 0.005                         # tight waistband under the jersey
             if name == 'jersey' and v.co.z < pelvis_z + 0.25: d += 0.012 * min(1, (pelvis_z + 0.25 - v.co.z) / 0.2)  # looser at the waist
             v.co += v.normal * d
         drape(bm, skin, *DRAPE[name], nipple_groups=[g.index for g in ob.vertex_groups if g.name in ('nipple', 'nippleTip')])
@@ -250,6 +306,10 @@ def make_kit(h, c):
         mat.use_nodes = True
         bsdf = mat.node_tree.nodes.get('Principled BSDF'); bsdf.inputs['Base Color'].default_value = (1, 1, 1, 1); bsdf.inputs['Roughness'].default_value = 0.7
         ob.data.materials.append(mat)
+        if name == 'jersey':
+            px = collision_proxy(h)
+            cloth_sim(ob, px, B['upperarm_l'].head_local.z + 0.025, B['spine_03'].head_local.z + 0.08, hem_z)
+            bpy.data.objects.remove(px, do_unlink=True)
         sol = ob.modifiers.new('thickness', 'SOLIDIFY'); sol.thickness = 0.003; sol.offset = 1; sol.use_rim = True
         bpy.context.view_layer.objects.active = ob
         with bpy.context.temp_override(object=ob, active_object=ob):

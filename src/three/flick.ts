@@ -34,10 +34,10 @@ function pathLen(s: Sample[], a = 0, b = s.length - 1) {
 }
 
 /** Fastest short window near the end of the gesture, in H per second. */
-function releaseSpeed(s: Sample[], H: number): number {
+function releaseSpeed(s: Sample[], H: number, lookback = FLICK.LOOKBACK_MS): number {
   const tEnd = s[s.length - 1].t;
   let best = 0;
-  for (let j = s.length - 1; j > 0 && tEnd - s[j].t < FLICK.LOOKBACK_MS; j--) {
+  for (let j = s.length - 1; j > 0 && tEnd - s[j].t < lookback; j--) {
     let i = j - 1;
     while (i > 0 && s[j].t - s[i].t < FLICK.WINDOW_MS) i--;
     const dt = s[j].t - s[i].t;
@@ -120,4 +120,25 @@ function curveOf(s: Sample[], H: number): number {
   const turn = Math.atan2(ax * by - ay * bx, ax * bx + ay * by) * 180 / Math.PI; // + = clockwise on screen
   const m = Math.max(0, Math.abs(turn) - FLICK.CURVE_DEAD_DEG) / (FLICK.CURVE_FULL_DEG - FLICK.CURVE_DEAD_DEG);
   return Math.sign(turn) * Math.min(1, m);
+}
+
+export interface Shot { aim: THREE.Vector3; speed: number; curve: number }
+const speedOf = (u: number) => { const k = Math.min(1, Math.max(0, (u - FLICK.SPEED_LO) / (FLICK.SPEED_HI - FLICK.SPEED_LO))); return SHOT_SPEED_MIN + (SHOT_SPEED_MAX - SHOT_SPEED_MIN) * (k * k * (3 - 2 * k)); };
+
+/**
+ * The shot flickToShot would give if the finger let go now. Stays put while the finger rests: the speed is the
+ * fastest the drag has been so far (not the instantaneous one). Pass the previous result as `prev` to smooth it
+ * (it is updated in place and returned); null = not a throw yet.
+ */
+export function dragShot(samples: Sample[], camera: THREE.Camera, size: { width: number; height: number }, ballPos: THREE.Vector3, prev?: Shot | null, smooth = 0.4): Shot | null {
+  if (samples.length < 2) return null;
+  const H = size.height;
+  const u = releaseSpeed(samples, H, Infinity);
+  if (u < FLICK.MIN_SPEED) return null;
+  const aim = aimFrom(samples, camera, size, ballPos, u, FLICK.MIN_LEN);
+  if (!aim) return null;
+  const speed = speedOf(u), curve = curveOf(samples, H);
+  if (!prev) return { aim: aim.clone(), speed, curve };
+  prev.aim.lerp(aim, smooth); prev.speed += (speed - prev.speed) * smooth; prev.curve += (curve - prev.curve) * smooth;
+  return prev;
 }

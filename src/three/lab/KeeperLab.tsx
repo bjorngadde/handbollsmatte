@@ -6,6 +6,8 @@ import { Keeper, type KeeperHandle } from '../keeper/Keeper';
 import { KEEPERS, kitFor, type KeeperId } from '../../keepers';
 import type { KeeperFrame, Mood, ShotPrediction } from '../types';
 import type { Level } from '../../questions';
+import { FX, setFx } from '../keeper/fx';
+import { motionMetrics, type MetricRun } from './motionMetrics';
 import { BALL_R, BALL_READY, CAM_HOME, GOAL_H, GOAL_HALF, GRAVITY, KEEPER_HOME, POST } from '../constants';
 
 type Ev = { kind: 'shot'; x: number; y: number; speed: number } | { kind: 'mood'; m: Mood } | null;
@@ -144,6 +146,24 @@ function Scene({ setKit }: { setKit: (k: KeeperId) => void }) {
       idle: (t: number) => { sim.paused = true; run(null, t); },
       auto: (a: boolean) => { sim.autoMood = a; },
       ctl: () => api.current,
+      fx: (o: boolean | Partial<typeof FX>) => { setFx(o); return { ...FX }; },
+      /** dev: scrub a scenario at 60 Hz and report max angular velocity per bone + foot slide while planted */
+      metrics: (names?: string[]) => {
+        const SC: Record<string, [Ev, number]> = {
+          save1: [{ kind: 'shot', x: 0.15, y: 1.3, speed: 12 }, 3.4], save2: [{ kind: 'shot', x: 0, y: 0.3, speed: 12 }, 3.4], save3: [{ kind: 'shot', x: -0.8, y: 1.0, speed: 12 }, 3.4], save4: [{ kind: 'shot', x: 1.3, y: 1.9, speed: 12 }, 3.4],
+          dive: [{ kind: 'shot', x: 1.3, y: 0.2, speed: 12 }, 3.4], laugh: [{ kind: 'mood', m: 'laugh' }, 3], cheer: [{ kind: 'mood', m: 'cheer' }, 3], sad: [{ kind: 'mood', m: 'sad' }, 3], tease: [{ kind: 'mood', m: 'tease' }, 3], idle: [null, 8],
+        };
+        const out: Record<string, MetricRun> = {}; sim.autoMood = false; sim.paused = true;
+        for (const n of names ?? Object.keys(SC)) {
+          const [ev, T] = SC[n]; const m = motionMetrics(A().rig()!, () => A().brain());
+          reset(); for (let i = 0; i < 60; i++) { step(1 / 60); m.sample(1 / 60, false); } // settle (not measured)
+          m.reset(); sim.ev = ev; if (ev?.kind === 'mood') sim.mood = ev.m; if (ev?.kind === 'shot') fire(ev.x, ev.y, ev.speed, A());
+          for (let i = 0; i < Math.round(T * 60); i++) { step(1 / 60); m.sample(1 / 60, true); }
+          out[n] = m.result();
+        }
+        sim.autoMood = true; reset();
+        return out;
+      },
     };
     return () => { delete (window as any).__lab; };
   }, []); // eslint-disable-line

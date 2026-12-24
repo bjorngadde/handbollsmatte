@@ -7,7 +7,11 @@ import { useQualityConfig, type QualityConfig } from './quality';
 import { floorTexture, floorGeometry, FLOOR_CENTER_Z } from './arena/floor';
 import { ledTextures, LED_PERIOD, LED_H, type LedSet } from './arena/led';
 import { Crowd, makeCrowdU } from './arena/Crowd';
-import { Stands, Roof, Shafts, Scoreboard, FarGoal } from './arena/Structure';
+import { Stands, Roof, Shafts, Scoreboard, FarGoal, RIG_X, RIG_Z, RIG_Y } from './arena/Structure';
+import { Flashes, RigFlares, LedSpill, ContactBlobs, makeFxU } from './arena/Fx';
+import { gradePunch } from './arena/fx';
+
+const RIG_POS = RIG_X.flatMap((x) => RIG_Z.map((z) => [x, RIG_Y - 0.1, z] as [number, number, number]));
 
 /** Tuning knobs for the floor reflection. */
 export const FLOOR = { strength: 1.0, roughness: 0.24, mixBlur: 1.6 };
@@ -77,6 +81,8 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
   const camera = useThree((s) => s.camera);
   const led = useMemo(ledTextures, []);
   const u = useMemo(makeCrowdU, []);
+  const fu = useMemo(makeFxU, []);
+  const spill = useRef(new THREE.Color(0.1, 0.2, 0.5)), spillT = useMemo(() => new THREE.Color(), []);
   const ledMat = useMemo(() => new THREE.MeshBasicMaterial({ map: led.idle, color: new THREE.Color(1.5, 1.5, 1.5) }), [led]);
   const st = useRef({ tension: 0, target: 0, mode: 0 as number, modeT: 0, modeDur: 0 });
 
@@ -89,19 +95,21 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
       if (kind === 'goal' || kind === 'corner') {
         u.uJump.value.set(t, 3.2, kind === 'corner' ? 0.46 : 0.38, 0);
         s.mode = ledMode.goal; s.modeT = 0; s.modeDur = 3.4;
+        fu.uBurst.value.set(t, 3.4); gradePunch('goal', kind === 'corner' ? 0.8 : 1);
       } else if (kind === 'save') {
         u.uSave.value.set(t, 2.0, 0.2, Math.random() < 0.5 ? -1 : 1);
         s.mode = ledMode.save; s.modeT = 0; s.modeDur = 2.4;
+        fu.uBurst.value.set(t, 2.4); gradePunch('save');
       } else if (kind === 'tease' || kind === 'laugh') {
         u.uJump.value.set(t, 1.8, 0.1, 0);
       } else u.uOoh.value.set(t, 1.5, 0.38); // miss / post / weak: "ooh"
     },
     setTension(v) { st.current.target = Math.min(1, Math.max(0, v)); },
-  }), [u]);
+  }), [u, fu]);
 
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1), s = st.current;
-    u.uTime.value = state.clock.elapsedTime;
+    u.uTime.value = fu.uTime.value = state.clock.elapsedTime;
     s.tension += (s.target - s.tension) * Math.min(1, dt * 2.2);
     u.uTension.value = s.tension;
     // LED boards: scroll the idle strip; flash mode swaps the map and pulses
@@ -116,6 +124,11 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
         ledMat.color.setScalar(pulse);
       }
     }
+    // floor spill follows the board mood: cool blue idle, hot orange on a goal, cyan on a save
+    if (s.mode === ledMode.goal) spillT.setRGB(1.0, 0.45, 0.12).multiplyScalar(0.5 + 0.3 * Math.max(0, Math.sin(s.modeT * 16)));
+    else if (s.mode === ledMode.save) spillT.setRGB(0.15, 0.7, 1.0).multiplyScalar(0.5);
+    else spillT.setRGB(0.14, 0.3, 0.8).multiplyScalar(0.3 + 0.15 * s.tension);
+    spill.current.lerp(spillT, Math.min(1, dt * 8));
     if (!s.mode) led.idle.offset.x = (led.idle.offset.x + dt * 0.04) % 1;
   });
 
@@ -123,6 +136,10 @@ const Arena = forwardRef<ArenaApi>(function Arena(_, ref) {
     <group>
       <Floor cfg={cfg} />
       <Boards led={led} mat={ledMat} />
+      <LedSpill colorRef={spill} />
+      <ContactBlobs />
+      <Flashes u={fu} count={cfg.flashes} />
+      {cfg.flares && <RigFlares pos={RIG_POS} />}
       <Stands />
       <Crowd u={u} cfg={cfg} />
       <Roof />

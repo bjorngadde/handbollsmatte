@@ -331,3 +331,23 @@ export function launch(from: THREE.Vector3, aim: THREE.Vector3, speed: number, c
   const c = Math.cos(pitch);
   return { pos: from.clone(), vel: new THREE.Vector3(Math.sin(yaw) * c * sp, Math.sin(pitch) * sp, -Math.cos(yaw) * c * sp), spin };
 }
+
+/**
+ * Cheap path for the aim guide: launch() then free flight (no collisions) down to the goal plane.
+ * Returns points every `step` s up to z = 0, whether it would cross the goal mouth, and if it is a corner.
+ */
+export function guidePath(from: THREE.Vector3, shot: { aim: THREE.Vector3; speed: number; curve: number }, step = 1 / 30) {
+  const b = launch(from, shot.aim, shot.speed, shot.curve);
+  const path: THREE.Vector3[] = [b.pos.clone()], prev = V(), cross = V();
+  let t = 0, next = step, crossed = false;
+  for (let i = 0; i < 240 * 3; i++) {
+    prev.copy(b.pos);
+    integrate(b, PHYS_DT); t += PHYS_DT;
+    if (b.pos.y < BALL_R) break;
+    if (t >= next) { path.push(b.pos.clone()); next += step; }
+    if (b.pos.z <= 0) { const f = prev.z / (prev.z - b.pos.z); cross.lerpVectors(prev, b.pos, f); path.push(cross.clone()); crossed = true; break; }
+  }
+  const m = BALL_R * 0.5;
+  const onTarget = crossed && Math.abs(cross.x) < GOAL_HALF - m && cross.y > m && cross.y < GOAL_H - m;
+  return { path, target: crossed ? cross.clone() : path[path.length - 1].clone(), onTarget, corner: onTarget && Math.abs(cross.x) > GOAL_HALF - CORNER_EDGE };
+}

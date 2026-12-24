@@ -7,6 +7,7 @@ import Effects from '../Effects';
 import { CAM_HOME, GOAL_H, GOAL_HALF, POST, KEEPER_HOME } from '../constants';
 import { setQuality, getQuality, type Quality } from '../quality';
 import type { ArenaApi } from '../types';
+import { setFocus, gradePunch } from '../arena/fx';
 
 const VIEWS: Record<string, [number[], number[]]> = {
   home: [CAM_HOME.pos.toArray(), CAM_HOME.look.toArray()],
@@ -48,6 +49,8 @@ function Rig() {
       cam(p: number[], l: number[]) { want.current.pos.set(p[0], p[1], p[2]); want.current.look.set(l[0], l[1], l[2]); },
       react: (k: any) => arena.current?.react(k),
       tension: (v: number) => arena.current?.setTension(v),
+      focus: (d: number | null, o?: { range?: number; blur?: number }) => setFocus(d, o),
+      grade: (k: any, s?: number) => gradePunch(k, s),
       quality: (q: Quality) => setQuality(q),
       stats: () => ({ ...frame.current, quality: getQuality(), dpr: gl.getPixelRatio() }),
     };

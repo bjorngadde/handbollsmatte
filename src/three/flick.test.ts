@@ -55,3 +55,36 @@ for (const size of [{ width: 420, height: 560 }, { width: 420, height: 860 }, { 
     assert.ok(Math.abs(r.curve) > 0.3 && r.curve * l.curve < 0, `${r.curve} ${l.curve}`);
   });
 }
+
+{
+  const { dragShot } = await import('./flick.ts');
+  const { guidePath } = await import('./physics.ts');
+  const size = { width: 420, height: 740 };
+  const cam = new THREE.PerspectiveCamera(40, size.width / size.height, 0.1, 100);
+  cam.position.copy(CAM_HOME.pos); cam.lookAt(CAM_HOME.look); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const p0 = BALL_READY.clone().project(cam);
+  const B = { x: (p0.x * 0.5 + 0.5) * size.width, y: (-p0.y * 0.5 + 0.5) * size.height };
+  const line = (n, dx, dy, ms) => Array.from({ length: n + 1 }, (_, i) => ({ x: B.x + dx * i / n, y: B.y + dy * i / n, t: 1000 + ms * i / n }));
+  test('dragShot: null for taps, slow drags and downward drags', () => {
+    assert.equal(dragShot(line(1, 0, -3, 50), cam, size, BALL_READY), null);
+    assert.equal(dragShot(line(10, 0, -150, 4000), cam, size, BALL_READY), null);
+    assert.equal(dragShot(line(10, 0, 150, 200), cam, size, BALL_READY), null);
+  });
+  test('dragShot matches flickToShot at release and is stable while the finger rests', () => {
+    const s = line(12, 40, -200, 150);
+    const d = dragShot(s, cam, size, BALL_READY), f = flickToShot(s, cam, size, BALL_READY);
+    assert.ok(d && f && d.aim.distanceTo(f.aim) < 1e-6 && Math.abs(d.speed - f.speed) < 1e-6);
+    const rest = [...s, ...Array.from({ length: 20 }, (_, i) => ({ ...s[s.length - 1], t: s[s.length - 1].t + 20 * (i + 1) }))];
+    const r = dragShot(rest, cam, size, BALL_READY);
+    assert.ok(r && r.aim.distanceTo(d.aim) < 0.05 && Math.abs(r.speed - d.speed) < 0.5, 'rest');
+    const sm = { aim: new THREE.Vector3(5, 3, 0), speed: 10, curve: 0 };
+    assert.equal(dragShot(s, cam, size, BALL_READY, sm), sm);
+    assert.ok(sm.aim.x < 5 && sm.speed > 10);
+  });
+  test('guidePath reaches the aim point', () => {
+    const g = guidePath(BALL_READY, { aim: new THREE.Vector3(1.4, 1.9, 0), speed: 13, curve: 0 });
+    assert.ok(g.onTarget && g.corner && g.target.distanceTo(new THREE.Vector3(1.4, 1.9, 0)) < 0.1 && g.path.length > 5);
+    const m = guidePath(BALL_READY, { aim: new THREE.Vector3(3.5, 1, 0), speed: 13, curve: 0 });
+    assert.ok(!m.onTarget);
+  });
+}
