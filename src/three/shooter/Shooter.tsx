@@ -26,16 +26,18 @@ export interface ShooterHandle extends ShooterApi { brain(): ShooterBrain | null
  * The player's character in the third-person view (Maja, right-handed). Driven only by the game loop through the ref:
  * update(dt, frame) each frame, hand() to park the ball, throw(shot) on release, outcome(r) after the result.
  */
-const _gp = new THREE.Vector3();
-/** the throwing hand wraps the ball (fingers fanned round it, palm behind, thumb under) from the catch until the release, the other hand touches it when it is close */
+const _cr = new THREE.Vector3();
+/** where her carrying palm faces: up and at the goal, so the hand sits behind and under the ball */
+const PALM_UP_GOAL = new THREE.Vector3(0.3, 0.5, -0.8).normalize();
+/**
+ * From the catch to the release her throwing hand carries the ball: `ball` is moved into the palm of the real hand.
+ * In the catch both hands take it first, then it travels into the right.
+ */
 function gripBall(g: HandGrip, b: ShooterBrain, ball: THREE.Vector3, dt: number) {
-  const holding = b.mode === 'ready' || b.mode === 'drag' || (b.mode === 'catch' && b.mt > 0.8) || (b.mode === 'throw' && b.mt < 0.02);
-  if (holding) {
-    const _gb = ball;
-    g.hold(0, _gb, 1, 0, 0.75);
-    g.palm(1, _gp); const near = THREE.MathUtils.smoothstep(0.26 - _gp.distanceTo(_gb), 0, 0.1);
-    if (near > 0.02) g.hold(1, _gb, near, 0.6, 0.7);
-  } else if (b.mode === 'throw' && b.mt < 0.25) g.open(0, 1 - THREE.MathUtils.smoothstep(b.mt, 0.02, 0.25) * 0.6); // the fingers extend at the release
+  const k = b.mode === 'ready' || b.mode === 'drag' || (b.mode === 'throw' && b.mt < 0.02) ? 1 : b.mode === 'catch' ? THREE.MathUtils.smoothstep(b.mt, 0.32, 0.77) : 0;
+  if (k > 0) { g.cradle(0, PALM_UP_GOAL, k, _cr); ball.lerp(_cr, k); g.hold(0, ball, k, 0, 0); b.ball.copy(ball); }
+  if (b.mode === 'catch' && k < 0.5 && b.mt > 0.25) g.holdBall(ball, 1 - 2 * k);
+  else if (b.mode === 'throw' && b.mt >= 0.02 && b.mt < 0.25) g.open(0, 1 - THREE.MathUtils.smoothstep(b.mt, 0.02, 0.25) * 0.6); // the fingers extend at the release
   g.apply(dt);
 }
 
@@ -63,22 +65,21 @@ export const Shooter = forwardRef<ShooterHandle, { kit?: Kit }>(function Shooter
   useEffect(() => () => body?.rig.dispose(), [body]);
   useLayoutEffect(() => { body?.rig.setKit(kit); }, [kit, body]);
 
-  const tmp = useMemo(() => new THREE.Vector3(), []);
   // the ball's place this frame: the fingers are fitted to it before they move the hand a little, and the game launches / parks the ball there
   const ballFrame = useRef<THREE.Vector3 | null>(null); const ballValid = useRef(false);
   useImperativeHandle(ref, () => ({
     update(dt: number, f: ShooterFrame) {
       if (!body || !br.current) return; const b = br.current, rig = body.rig;
       b.tick(dt, f);
-      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); dir?.calibrate(b.handPoint(tmp)); ballFrame.current ??= new THREE.Vector3(); b.ballPoint(ballFrame.current); dir?.attach(ballFrame.current); ballValid.current = true; gripBall(body.grip, b, ballFrame.current, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
+      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); ballFrame.current ??= new THREE.Vector3(); b.ballPoint(ballFrame.current); ballValid.current = true; gripBall(body.grip, b, ballFrame.current, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
     },
-    hand: (out: THREE.Vector3) => { if (!(body && br.current)) return out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1); if (ballValid.current && ballFrame.current) return out.copy(ballFrame.current); br.current.ballPoint(out); dir?.attach(out); return out; },
+    hand: (out: THREE.Vector3) => { if (!(body && br.current)) return out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1); if (ballValid.current && ballFrame.current) return out.copy(ballFrame.current); br.current.ballPoint(out); return out; },
     throw: (shot) => br.current?.release(shot),
     outcome: (r) => br.current?.result_(r),
     root: (out: THREE.Vector3) => out.copy(SHOOTER_SPOT),
     headTop: (out: THREE.Vector3) => (body ? body.rig.headTop(out) : out.set(SHOOTER_SPOT.x, 1.9, SHOOTER_SPOT.z)),
     brain: () => br.current, reset: () => { if (body) br.current = body.fresh(); dir?.reset(); ballValid.current = false; }, rig: () => body?.rig ?? null, ready: () => !!body, clips: () => dir?.layer ?? null,
-  }), [body, tmp, dir]);
+  }), [body, dir]);
 
   if (import.meta.env.DEV) (window as unknown as { __shooterGrip?: () => HandGrip | null }).__shooterGrip = () => body?.grip ?? null;
   return body ? <><primitive object={body.sk.root} /><primitive object={body.rig.group} /></> : null;

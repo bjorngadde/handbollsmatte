@@ -22,6 +22,8 @@ interface Hand {
   i: number; side: 'r' | 'l'; hand: THREE.Bone; arm: THREE.Bone; fore: THREE.Bone;
   chains: Chain[]; palmOff: THREE.Vector3; fl: THREE.Vector3; nl: THREE.Vector3; spreadSign: number;
   w: number; o: number; // smoothed grip / open weights
+  rest: THREE.Quaternion; // neutral wrist (local)
+  fingers: THREE.Vector3 | null; // where the fingers should point (world); else they keep their direction
   req: { w: number; open: number; ball: THREE.Vector3; ik: number; orient: number; n: THREE.Vector3 | null };
 }
 
@@ -31,6 +33,7 @@ const _q1 = Q(), _q2 = Q(), _q3 = Q(), _q4 = Q(), _m1 = new THREE.Matrix4(), _m2
 
 export class HandGrip {
   readonly hands: Hand[] = [];
+  private chestBone: THREE.Bone; private fwdL = V(); private sideL = V(); // her chest's forward and right-to-left, in its own frame
   /** ball radius to wrap */
   radius = BALL_R;
   /** dev: always the two-handed grip */
@@ -38,6 +41,10 @@ export class HandGrip {
 
   constructor(private rig: CharacterRig) {
     rig.group.updateMatrixWorld(true);
+    this.chestBone = rig.bone('spine_03');
+    this.chestBone.getWorldQuaternion(_q1).invert();
+    this.fwdL.set(0, 0, 1).applyQuaternion(_q1);
+    this.sideL.copy(rig.bone('hand_l').getWorldPosition(_a)).sub(rig.bone('hand_r').getWorldPosition(_b)).normalize().applyQuaternion(_q1);
     ([[0, 'r'], [1, 'l']] as const).forEach(([i, sd]) => {
       const hand = rig.bone(`hand_${sd}`), chains: Chain[] = [];
       for (const f of FING) {
@@ -48,7 +55,7 @@ export class HandGrip {
         chains.push({ name: f, bones, rest: info.map((x) => x.rest.clone()), axis: info.map((x) => x.axis.clone()), max: info.map((x) => x.max), tipK: 0.85 });
       }
       const H: Hand = {
-        i, side: sd, hand, arm: rig.bone(`upperarm_${sd}`), fore: rig.bone(`lowerarm_${sd}`), chains, palmOff: V(), fl: V(), nl: V(), spreadSign: 1, w: 0, o: 0,
+        rest: hand.quaternion.clone(), fingers: null, i, side: sd, hand, arm: rig.bone(`upperarm_${sd}`), fore: rig.bone(`lowerarm_${sd}`), chains, palmOff: V(), fl: V(), nl: V(), spreadSign: 1, w: 0, o: 0,
         req: { w: 0, open: 0, ball: V(), ik: 0, orient: 1, n: null },
       };
       this.hands.push(H);
@@ -69,13 +76,57 @@ export class HandGrip {
   }
 
   /** the hand wants to hold a ball at `ball` (world); ik: 0..1 how far the arm may move to put the palm on it; orient: 0..1 how far the palm turns to face it; n: unit vector from the ball to this palm (default: where the palm is now) */
-  hold(i: number, ball: THREE.Vector3, w: number, ik = 0, orient = 1, n: THREE.Vector3 | null = null) {
-    const r = this.hands[i].req; if (w <= r.w) return;
+  hold(i: number, ball: THREE.Vector3, w: number, ik = 0, orient = 1, n: THREE.Vector3 | null = null, fingers: THREE.Vector3 | null = null) {
+    const H = this.hands[i], r = H.req; if (w <= r.w) return;
+    H.fingers = fingers ? (H.fingers ?? V()).copy(fingers) : null;
     r.w = w; r.ball.copy(ball); r.ik = ik; r.orient = orient; r.n = n ? (r.n ?? V()).copy(n) : null;
   }
   /** fingers wide open (the moment before a catch) */
   open(i: number, w: number) { const r = this.hands[i].req; r.open = Math.max(r.open, w); }
   palm(i: number, out: THREE.Vector3) { const H = this.hands[i]; H.hand.updateWorldMatrix(true, false); return out.copy(H.palmOff).applyMatrix4(H.hand.matrixWorld); }
+
+  /** set the hand's world rotation (fingers along `f`, palm along `nD`), giving most of the twist to the forearm: a wrist cannot twist */
+  private wrist(H: Hand, f: THREE.Vector3, nD: THREE.Vector3, w: number) {
+    const L = frame(H.fl, H.nl, _m1), W = frame2(f, nD, _m2);
+    _q2.setFromRotationMatrix(W.multiply(L.invert()));
+    H.hand.updateWorldMatrix(true, false); H.hand.getWorldQuaternion(_q1); _q1.slerp(_q2, w);
+    H.fore.getWorldQuaternion(_q3); _q4.copy(_q3).invert().multiply(_q1).multiply(_q2.copy(H.rest).invert());
+    const axis = _ck.copy(H.hand.position).normalize(), d = _q4.x * axis.x + _q4.y * axis.y + _q4.z * axis.z;
+    let tw = 2 * Math.atan2(d, _q4.w); if (tw > Math.PI) tw -= 2 * Math.PI; else if (tw < -Math.PI) tw += 2 * Math.PI;
+    H.fore.quaternion.multiply(_q2.setFromAxisAngle(axis, tw * 0.75)); // about its own axis: the wrist stays put
+    H.fore.updateWorldMatrix(false, false); H.fore.getWorldQuaternion(_q3);
+    H.hand.quaternion.copy(_q3.invert().multiply(_q1));
+    H.hand.updateMatrixWorld(true);
+  }
+
+  /**
+   * Carry a ball in one hand: pose the wrist (fingers carry on from the forearm, palm towards `n`) and write where the ball
+   * then sits to `out`. The ball comes from the hand, so it can never float beside it. Call before hold()/apply().
+   */
+  cradle(i: number, n: THREE.Vector3, w: number, out: THREE.Vector3) {
+    const H = this.hands[i]; H.hand.updateWorldMatrix(true, false);
+    // fingers: along the forearm, tipped towards straight up; palm: as close to n as that allows
+    const f = _ci.subVectors(H.hand.getWorldPosition(_cg), H.fore.getWorldPosition(_ch)).normalize().multiplyScalar(0.6); f.y += 0.4; f.normalize();
+    this.wrist(H, f, _cj.copy(n).addScaledVector(f, -n.dot(f)).normalize(), w);
+    H.hand.getWorldQuaternion(_q1);
+    return this.palm(i, out).addScaledVector(_cl.copy(H.nl).applyQuaternion(_q1), this.radius + GAP);
+  }
+
+  /** where a caught ball is gathered to: just in front of her chest */
+  chest(out: THREE.Vector3) {
+    this.chestBone.updateWorldMatrix(true, false); this.chestBone.getWorldQuaternion(_q1);
+    return this.chestBone.getWorldPosition(out).addScaledVector(_cl.copy(this.fwdL).applyQuaternion(_q1), 0.27).setY(out.y + 0.06);
+  }
+  /** both arms to the ball, palms on its two sides, fingers up and forward */
+  clutch(ball: THREE.Vector3, w: number) {
+    this.chestBone.getWorldQuaternion(_q1);
+    const fwd = _cg.copy(this.fwdL).applyQuaternion(_q1), side = _ch.copy(this.sideL).applyQuaternion(_q1);
+    const f = _ci.copy(fwd); f.y += 0.7; f.normalize();
+    for (const i of [0, 1]) {
+      const n = _cj.copy(side).multiplyScalar(i ? 1 : -1).addScaledVector(fwd, 0.15); n.y -= 0.35;
+      this.hold(i, ball, w, 1, 1, n.normalize(), f);
+    }
+  }
 
   /** both palms around a ball between them; with the palms parted, the nearer one cups it */
   holdBall(ball: THREE.Vector3, w: number) {
@@ -118,9 +169,9 @@ export class HandGrip {
       const palm = _a.copy(H.palmOff).applyMatrix4(H.hand.matrixWorld);
       const nOut = _b.copy(nIn ?? _e.subVectors(palm, ball));
       if (nOut.lengthSq() < 1e-8) nOut.set(0, 1, 0); nOut.normalize();
-      // orientation: palm normal -> towards the ball, fingers keep their direction (projected)
+      // orientation: palm normal -> towards the ball, fingers where asked or as they are (projected)
       H.hand.getWorldQuaternion(_q1);
-      const nD = _c.copy(nOut).negate(), fCur = _d.copy(H.fl).applyQuaternion(_q1);
+      const nD = _c.copy(nOut).negate(), fCur = H.fingers ? _d.copy(H.fingers) : _d.copy(H.fl).applyQuaternion(_q1);
       fCur.addScaledVector(nD, -fCur.dot(nD)); if (fCur.lengthSq() < 1e-6) fCur.set(0, 1, 0).addScaledVector(nD, -nD.y); fCur.normalize();
       const L = frame(H.fl, H.nl, _m1), W = frame2(fCur, nD, _m2);
       _q2.setFromRotationMatrix(W.multiply(L.invert())); // desired hand world rotation
@@ -130,12 +181,7 @@ export class HandGrip {
         const bonePos = palmT.sub(_f.copy(H.palmOff).applyQuaternion(_q2));
         solveLimb(H.arm, H.fore, H.hand, bonePos, w * ik);
       }
-      // hand rotation, weighted
-      H.hand.getWorldQuaternion(_q1);
-      _q1.slerp(_q2, w * orient);
-      H.hand.parent!.getWorldQuaternion(_q3);
-      H.hand.quaternion.copy(_q3.invert().multiply(_q1));
-      H.hand.updateMatrixWorld(true);
+      this.wrist(H, fCur, nD, w * orient);
       // fingers: curl each chain until its tip touches the ball
       for (const c of H.chains) {
         const sp = SPREAD[c.name];
@@ -166,6 +212,7 @@ export class HandGrip {
   }
 }
 const _qs = [Q(), Q(), Q()];
+const _cf = V(), _cg = V(), _ch = V(), _ci = V(), _cj = V(), _ck = V(), _cl = V();
 /** orthonormal frame (x = f, y = n made perpendicular, z = x cross y) as a rotation matrix */
 function frame(f: THREE.Vector3, n: THREE.Vector3, out: THREE.Matrix4) { return frame2(_fa.copy(f).normalize(), _fb.copy(n).addScaledVector(f, -n.dot(f)).normalize(), out); }
 function frame2(x: THREE.Vector3, y: THREE.Vector3, out: THREE.Matrix4) { return out.makeBasis(x, y, _fz.crossVectors(x, y)); }

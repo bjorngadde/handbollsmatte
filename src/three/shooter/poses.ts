@@ -18,17 +18,17 @@ export function arm(b: ShooterBrain, side: number, delta: number[], pole: number
 
 // ---- the 7 m stance and the wind-up (p = how far the player has pulled back, 0..1)
 // ball cocked above and a little behind the throwing shoulder, elbow bent and out; further back behind the head as she winds up
-const R_READY = [-0.25, 0.3, -0.08], R_WIND = [-0.18, 0.32, -0.3], L_READY = [0.06, 0.10, 0.42], L_WIND = [0.0, 0.12, 0.46];
+const R_READY = [-0.4, 0.24, -0.08], R_WIND = [-0.52, 0.38, -0.14], L_READY = [0.14, -0.18, 0.26], L_WIND = [0.02, 0.06, 0.48];
 const PR = [-0.9, 0.35, -0.25], PL = [0.8, -0.4, 0.2], PALM_BALL = [0, 0.5, 0.9];
 
 export function stance(b: ShooterBrain, p: number, rock: number) {
   const g = b.goal, t = b.t;
   put(g, {
-    pel: [-0.02 * rock, 0.87 - 0.03 * p, 0.04 * rock - 0.15 * p], pelR: [0.04, -0.25 - 0.35 * p, 0], tor: [0.06 - 0.12 * p, -0.35 - 0.7 * p, 0.05 + 0.12 * p], head: [-0.08, 0, 0],
+    pel: [-0.02 * rock, 0.87 - 0.03 * p, 0.04 * rock - 0.15 * p], pelR: [0.04, -0.2 - 0.2 * p, 0], tor: [0.06 - 0.12 * p, -0.25 - 0.35 * p, 0.05 + 0.12 * p], head: [-0.08, 0, 0],
     kp0: [-0.4, 0, 1], kp1: [0.1, 0, 1], fist0: 0.6, fist1: 0.12,
   }, { lidL: 0.9, lidR: 0.9, tiltL: -0.5 - 0.3 * p, tiltR: -0.5 - 0.3 * p, smile: 0.1 - 0.15 * p, browL: -0.3 * p, browR: -0.3 * p, squint: 0.2 * p });
   arm(b, 0, L3(R_READY, R_WIND, p), PR, PALM_BALL);
-  arm(b, 1, L3(L_READY, L_WIND, p), PL, [0, 0.3, 0.9]);
+  arm(b, 1, L3(L_READY, L_WIND, p), PL, [-0.6, -0.7, 0.3]);
   b.add[CH.tor] += 0.012 * Math.sin(t * 2.0); // breath
 }
 

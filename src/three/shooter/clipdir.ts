@@ -1,5 +1,4 @@
 import type { ClipLayer } from '../character/clips';
-import * as THREE from 'three';
 import { FX } from '../keeper/fx';
 import { clamp, smooth } from '../character/math';
 import type { ShooterBrain } from './brain';
@@ -13,15 +12,7 @@ export class ShooterClips {
   private lastResult: unknown = null;
   constructor(readonly layer: ClipLayer) {}
   // ---- the throw: the drag scrubs the clip's wind-up, the release runs it through
-  private tw: 'none' | 'wind' | 'throw' = 'none'; private off = new THREE.Vector3(); private calibrated = false;
-  private static T0 = 1.3; private static T1 = 1.55; // clip seconds: ball held in front of the chest -> cocked, just before the release at ~1.63
-  /** after rig.update while no clip owns the arm: remember where the ball sits relative to the hand bone */
-  calibrate(procPoint: THREE.Vector3) { if (this.tw !== 'none' || this.layer.wc.armR > 0.02) return; this.layer.rig.bone('hand_r').updateWorldMatrix(true, false); this.off.copy(procPoint); this.layer.rig.bone('hand_r').worldToLocal(this.off); this.calibrated = true; }
-  /** the ball follows the real hand bone while the clip drives the throwing arm */
-  attach(out: THREE.Vector3): boolean {
-    if (!this.calibrated || this.layer.wc.armR < 0.05 || this.tw === 'none') return false;
-    const h = this.layer.rig.bone('hand_r'); h.updateWorldMatrix(true, false); out.copy(this.off); h.localToWorld(out); return true;
-  }
+  private tw: 'none' | 'wind' | 'throw' = 'none'; private static T0 = 1.3; private static T1 = 1.55; // clip seconds: ball held in front of the chest -> cocked, just before the release at ~1.63
   private throwTick(b: ShooterBrain) {
     const L = this.layer, lib = L.lib, name = 'throw_overhand', pull = b.pullS;
     if (!FX.clips || !FX.throwClip || !lib.has(name)) { if (this.tw !== 'none') { L.stop(0.15); this.tw = 'none'; } return false; }
@@ -36,7 +27,7 @@ export class ShooterClips {
       else if (pull < 0.02 && b.mode === 'ready') { L.stop(0.15); this.tw = 'none'; }
       // while she winds up the clip only twists her trunk: its arm holds the ball out in front of the chest, the
       // procedural arm cocks it back behind the head; the clip takes the arm at the release
-      else { const k = smooth(clamp(pull * 2, 0, 1)); L.seek(ShooterClips.T1 - 0.08 + 0.08 * smooth(pull)); L.setWeights({ pelvis: 0, spine: 0.5 * k, head: 0, armL: 0, armR: 0, legL: 0, legR: 0 }); }
+      else { const k = smooth(clamp(pull * 2, 0, 1)); L.seek(ShooterClips.T1 - 0.08 + 0.08 * smooth(pull)); L.setWeights({ pelvis: 0, spine: 0.2 * k, head: 0, armL: 0, armR: 0, legL: 0, legR: 0 }); }
     } else if (this.tw === 'throw' && !L.cur) this.tw = 'none';
     return this.tw === 'wind' || (this.tw === 'throw' && b.mode === 'throw');
   }

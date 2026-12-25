@@ -17,7 +17,8 @@ import { KeeperClips } from './clipdir';
 import { ClipLayer, clipLibrary, type ClipLibrary } from '../character/clips';
 import { HandGrip } from '../character/handgrip';
 import { CharacterPhysics } from '../physics/characterPhysics'; // physics layer: spring bones + hit reactions
-import { canGrip, holdPoint } from './grip';
+import { canGrip, GRIP } from './grip';
+import { BALL_R } from '../constants';
 
 /** KeeperApi plus lab/debug extras. */
 export interface KeeperHandle extends KeeperApi {
@@ -63,6 +64,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   const limits = useMemo(() => rig ? new KeeperLimits(rig) : null, [rig]);
   const phys = useMemo(() => (rig ? new CharacterPhysics(rig) : null), [rig]);
   const grip = useMemo(() => (rig ? new HandGrip(rig) : null), [rig]); // hands that wrap the ball
+  const gather = useRef({ on: false, t: 0, off: new THREE.Vector3() }); // a caught ball, relative to her chest
   const ballVel = useMemo(() => new THREE.Vector3(), []); // ball velocity at the start of the frame = just before a contact in this frame
   const vis = useRef<Visuals | null>(null);
   useLayoutEffect(() => {
@@ -82,7 +84,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
         layer?.update(dt);
         if (FX.phys) phys?.update(dt);
         if (FX.ik && FX.limits) limits?.apply(dt); else limits?.reset();
-        if (grip && FX.grip) { const hb = b.heldBall; if (hb) grip.holdBall(hb, 1); dir?.openHands(grip); grip.apply(dt); }
+        if (grip && FX.grip) { const hb = b.heldBall; if (hb) { gather.current.t += dt; grip.clutch(hb, 1); } dir?.openHands(grip); grip.apply(dt); }
         dir?.post();
         fitColliders(b, rig, dt);
         rig.setFace(b.face, b.eyeYaw, b.eyePitch);
@@ -92,8 +94,14 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
     shot: (p) => brain.current.shot(p),
     touched: (e) => { brain.current.touched(e); phys?.hit(e.point, ballVel, e.part); },
     grip: (ball, speed, touches) => !!rig && canGrip(rig, ball, speed, touches),
-    hold: (prev, out) => (rig ? holdPoint(rig, prev, out) : out.copy(prev)),
-    holding: (ball) => { const b = brain.current; if (ball) (b.heldBall ??= new THREE.Vector3()).copy(ball); else b.heldBall = null; },
+    hold: (prev, out) => {
+      if (!grip) return out.copy(prev);
+      const g = gather.current, c = grip.chest(out);
+      if (!g.on) { g.on = true; g.t = 0; g.off.subVectors(prev, c); }
+      c.addScaledVector(g.off, 1 - THREE.MathUtils.smoothstep(g.t, 0, GRIP.pullIn)); c.y = Math.max(c.y, BALL_R);
+      return c;
+    },
+    holding: (ball) => { const b = brain.current; if (ball) (b.heldBall ??= new THREE.Vector3()).copy(ball); else { b.heldBall = null; gather.current.on = false; } },
     outcome: (r) => brain.current.outcome(r),
     headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
     root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
