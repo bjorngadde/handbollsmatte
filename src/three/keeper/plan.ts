@@ -11,12 +11,13 @@ export interface LevelParams {
   err: number; // sigma (m) of his read of where the ball will arrive
   wrong: number; // chance he first leans the wrong way on a clearly one-sided shot, then corrects late
   readK: number; // how much a long aim lets him read the shot (0..1): easy keeps the corners open even then
+  advance: number; // chance she comes off her line to meet you while you aim
   track: number; // on a ball close to her body she keeps watching it: share of the read error gone before she commits (0..1)
 }
 export const LEVEL: Record<Level, LevelParams> = {
-  latt: { react: 0.27, shuffle: 1.7, reach: 0.2, err: 0.95, wrong: 0.18, readK: 0.45, track: 0.7 },
-  medel: { react: 0.21, shuffle: 2.3, reach: 0.12, err: 0.75, wrong: 0.12, readK: 0.6, track: 0.75 },
-  svar: { react: 0.17, shuffle: 3.0, reach: 0.14, err: 0.5, wrong: 0.05, readK: 0.75, track: 0.75 },
+  latt: { react: 0.27, shuffle: 1.7, reach: 0.2, err: 0.95, wrong: 0.18, readK: 0.45, advance: 0.35, track: 0.7 },
+  medel: { react: 0.21, shuffle: 2.3, reach: 0.12, err: 0.75, wrong: 0.12, readK: 0.6, advance: 0.5, track: 0.75 },
+  svar: { react: 0.17, shuffle: 3.0, reach: 0.14, err: 0.5, wrong: 0.05, readK: 0.75, advance: 0.65, track: 0.75 },
 };
 /** he gets a touch better with each goal (capped at 10) */
 export const skillBoost = (goals: number) => Math.min(10, Math.max(0, goals)) / 10;
@@ -44,7 +45,7 @@ export interface Plan {
   P: THREE.Vector3; // where she reaches: her read of where the ball will be at contact
   Pt: THREE.Vector3; // where the ball really is then
   tC: number; ts: number; // contact and decision, s since release
-  x0: number; wrong: boolean;
+  x0: number; z: number; wrong: boolean; // x0, z: where she stands
   lateral: boolean; leg: boolean; // dive / leg block
   keys: Key[]; tEnd: number; tFloor: number; // tFloor: from here she is getting up
 }
@@ -110,7 +111,7 @@ export function planSave(path: THREE.Vector3[], onTarget: boolean, ts: number, x
   const N = near ? 'L' : 'R';
   const limbs: Limb[] = action === 'leg' ? [`foot${N}`] : both ? ['handR', 'handL'] : [`hand${N}`];
   return {
-    action, side, near, limbs, P, Pt: at.p, tC: at.t, ts, x0, wrong,
+    action, side, near, limbs, P, Pt: at.p, tC: at.t, ts, x0, z: keeperZ, wrong,
     lateral: action === 'dive', leg: action === 'leg', keys: [], tEnd: at.t + 0.6, tFloor: Infinity,
   };
 }

@@ -60,7 +60,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   const limits = useMemo(() => rig ? new KeeperLimits(rig) : null, [rig]);
   const phys = useMemo(() => (rig ? new CharacterPhysics(rig) : null), [rig]);
   const grip = useMemo(() => (rig ? new HandGrip(rig) : null), [rig]); // hands that wrap the ball
-  const gather = useRef({ on: false, t: 0, off: new THREE.Vector3() }); // a caught ball, relative to her chest
+  const gather = useRef({ on: false, t: 0, one: -1, off: new THREE.Vector3() }); // a caught ball, relative to her chest
   const ballVel = useMemo(() => new THREE.Vector3(), []); // ball velocity at the start of the frame = just before a contact in this frame
   const vis = useRef<Visuals | null>(null);
   useLayoutEffect(() => {

@@ -13,6 +13,7 @@ export const FLICK = {
   SPEED_LO: 1.0, SPEED_HI: 3.6, // x H/s mapped onto SHOT_SPEED_MIN..SHOT_SPEED_MAX
   WINDOW_MS: 70, // fastest short window over the drag
   CURVE_DEAD_DEG: 8, CURVE_FULL_DEG: 45, CURVE_MIN_LEN: 0.12, // heading change of the path that gives sidespin
+  FINGER_LIFT: 0.1, // x H: on touch screens the target sits this far above the fingertip, so the finger does not cover it
   AIM_Y_MIN: BALL_R + 0.01, AIM_Y_MAX: 3.4, AIM_X_MAX: 5,
 };
 
@@ -87,7 +88,8 @@ export class FlickGesture {
     if (s.length > 1) this.peak = Math.max(this.peak, windowSpeed(s, s.length - 1, height));
   }
 
-  shot(camera: THREE.Camera, size: Size): Shot | null {
+  /** lift: how far above the last point to aim (x H) */
+  shot(camera: THREE.Camera, size: Size, lift = 0): Shot | null {
     if (this.samples.length < 2) return null;
     const a = this.start, z = this.tip;
     const up = a.y - z.y, len = Math.hypot(z.x - a.x, up);
@@ -95,7 +97,7 @@ export class FlickGesture {
     if (this.peak < FLICK.MIN_SPEED) return null;
     const k = THREE.MathUtils.clamp((this.peak - FLICK.SPEED_LO) / (FLICK.SPEED_HI - FLICK.SPEED_LO), 0, 1);
     const speed = THREE.MathUtils.lerp(SHOT_SPEED_MIN, SHOT_SPEED_MAX, k * k * (3 - 2 * k));
-    return { aim: screenToGoalPlane(camera, size, z.x, z.y), speed, curve: curveOf(this.samples, size.height) };
+    return { aim: screenToGoalPlane(camera, size, z.x, z.y - lift * size.height), speed, curve: curveOf(this.samples, size.height) };
   }
 }
 

@@ -22,7 +22,7 @@ export interface KeeperParts {
   sk: Skeleton; mode: Character; rig: CharacterRig | null; layer: ClipLayer | null; dir: KeeperClips | null;
   limits: KeeperLimits | null; phys: CharacterPhysics | null; grip: HandGrip | null;
   brain: { current: KeeperBrain }; vis: { current: Visuals | null };
-  gather: { on: boolean; t: number; off: THREE.Vector3 }; // where her hands were at the catch, relative to her chest
+  gather: { on: boolean; t: number; one: number; off: THREE.Vector3 }; // one: the hand that caught it alone, or -1 // where her hands were at the catch, relative to her chest
   ballVel: THREE.Vector3; // ball velocity at the start of the frame = just before a contact in this frame
 }
 
@@ -68,8 +68,14 @@ export function createKeeperHandle({ sk, mode, rig, layer, dir, limits, phys, gr
     hold: (prev, out) => {
       if (!grip) return out.copy(prev);
       const caughtAt = _at.copy(prev);
-      grip.palm(0, out).add(grip.palm(1, _palm)).multiplyScalar(0.5);
-      if (!g.on) { g.on = true; g.t = 0; g.off.subVectors(out, grip.chest(_palm)); slip.subVectors(caughtAt, out); }
+      grip.palm(0, out); grip.palm(1, _palm);
+      if (!g.on) {
+        g.one = out.distanceTo(_palm) <= GRIP.apart ? -1 : out.distanceTo(caughtAt) < _palm.distanceTo(caughtAt) ? 0 : 1;
+      }
+      // caught in one hand: the ball stays with that hand while the other comes to it
+      const k = g.one < 0 ? 0.5 : THREE.MathUtils.lerp(g.one, 0.5, g.on ? THREE.MathUtils.smoothstep(g.t, 0, GRIP.pullIn) : 0);
+      out.lerp(_palm, k);
+      if (!g.on) { g.on = true; g.t = 0; g.off.subVectors(g.one < 0 ? out : caughtAt, grip.chest(_palm)); slip.subVectors(caughtAt, out); }
       out.addScaledVector(slip, 1 - THREE.MathUtils.smoothstep(g.t, 0, SETTLE_IN)); out.y = Math.max(out.y, BALL_R);
       return out;
     },

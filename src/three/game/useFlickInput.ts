@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { FlickGesture, type Sample } from '../flick';
+import { FLICK, FlickGesture, type Sample } from '../flick';
 import { guidePath } from '../physics';
 import type { AimGuideApi } from '../AimGuide';
 import { placeBall, type GameState } from './state';
@@ -20,8 +20,9 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
   const on = useRef(hooks);
   on.current = hooks;
   const drag = useRef<FlickGesture | null>(null);
+  const lift = useRef(0);
   const el = gl.domElement;
-  const shot = () => drag.current?.shot(camera, { width: el.clientWidth, height: el.clientHeight });
+  const shot = () => drag.current?.shot(camera, { width: el.clientWidth, height: el.clientHeight }, lift.current);
 
   useEffect(() => {
     el.style.touchAction = 'none';
@@ -36,6 +37,7 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
       if (g.phase !== 'ready') return;
       el.setPointerCapture?.(e.pointerId);
       pointer = e.pointerId;
+      lift.current = e.pointerType === 'mouse' ? 0 : FLICK.FINGER_LIFT;
       drag.current = new FlickGesture();
       drag.current.add(pos(e), el.clientHeight);
       g.phase = 'drag'; g.dragT = 0; on.current.hint(false);

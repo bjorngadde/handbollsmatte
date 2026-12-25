@@ -30,7 +30,8 @@ const v = () => new THREE.Vector3();
  */
 export class KeeperBrain {
   t = 0;
-  x = 0; y = 0; z = KEEPER_HOME.z; vx = 0;
+  x = 0; y = 0; z = KEEPER_HOME.z; vx = 0; vz = 0;
+  tz = KEEPER_HOME.z; private aiming = false;
   phase: Phase = 'ready';
   plan: Plan | null = null;
   /** the save keyframe being acted out this frame (world space, see save.ts) */
@@ -165,12 +166,18 @@ export class KeeperBrain {
         }
       }
     }
-    this.x += this.vx * dt;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    if (!!f.aim !== this.aiming) {
+      this.aiming = !!f.aim;
+      // its own stream per shot, so the choice never depends on the frame rate
+      const r = mulberry(this.seed * 31337 + this.shots * 7919);
+      if (this.aiming) this.tz = KEEPER_HOME.z + (r() < lp.advance ? 0.35 + 0.45 * r() : 0);
+    }
     if (lateralFree) lateral(this, dt, f, lp.shuffle);
     else if (this.phase !== 'save') { /* standing still during moods */ this.vx *= Math.exp(-dt * 6); }
     if (this.phase !== 'save') {
       this.y = Math.max(this.ex.hop, this.y - 2.5 * dt);
-      if (this.z !== KEEPER_HOME.z) this.z += clamp(KEEPER_HOME.z - this.z, -0.7 * dt, 0.7 * dt); // back to her line
+      if (!lateralFree) { this.vz = 0; this.tz = KEEPER_HOME.z; this.z += clamp(KEEPER_HOME.z - this.z, -0.7 * dt, 0.7 * dt); } // back to her line
     }
 
     // plant / unplant feet (capture where they are so there is no pop)
@@ -197,7 +204,7 @@ export class KeeperBrain {
     const pl = this.plan!;
     const k = sample(pl.keys, s, this.actBuf); this.act = k;
     const o = this.out;
-    this.vx = (k[F.PEL] - this.x) / dt; this.x = k[F.PEL]; this.y = 0; this.z = KEEPER_HOME.z;
+    this.vx = (k[F.PEL] - this.x) / dt; this.x = k[F.PEL]; this.y = 0; this.z = pl.z; this.vz = 0;
     for (let i = 0; i < 3; i++) { o[CH.tor + i] = k[F.TOR + i]; o[CH.head + i] = k[F.HEAD + i]; }
     for (let i = 0; i < 2; i++) { o[CH.fist0 + i] = k[F.FIST + i]; o[CH.pt0 + i] = 0; }
     this.idleW = 0;
@@ -206,7 +213,7 @@ export class KeeperBrain {
   /** she is back in the set position: hand the body back to the springs */
   private endSave() {
     const k = this.plan!.keys[this.plan!.keys.length - 1].v;
-    this.x = k[F.PEL]; this.tx = this.x; this.vx = 0; this.y = 0; this.z = KEEPER_HOME.z;
+    this.x = k[F.PEL]; this.tx = this.x; this.vx = 0; this.y = 0; this.z = this.plan!.z; this.tz = KEEPER_HOME.z;
     for (let i = 0; i < CH.face; i++) { this.pos[i] = READY[i]; this.vel[i] = 0; this.goalS[i] = READY[i]; }
     for (let i = 0; i < 2; i++) this.footW[i].fromArray(k, F.FOOT + 3 * i);
     this.plantGoal = 1; this.plantW.x = 1; this.plantW.v = 0; plantFeet(this);

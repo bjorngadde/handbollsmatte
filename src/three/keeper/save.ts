@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALL_R, KEEPER_HOME } from '../constants';
+import { BALL_R } from '../constants';
 import type { CharacterRig } from '../character/rig';
 import { solveLimb } from '../character/clips';
 import type { Plan } from './plan';
@@ -89,6 +89,8 @@ function startKey(b: KeeperBrain) {
   return v;
 }
 
+const HIP_SPEED = 3.8; // m/s, average over the move
+
 /** hands low and out of the way / guarding, relative to the shoulder */
 function guard(v: number[], i: number, dx: number, dy: number, dz: number) {
   const s = shoulder(v, i, new THREE.Vector3()); hand(v, i, s.x + dx, Math.max(0.08, s.y + dy), s.z + dz);
@@ -97,10 +99,10 @@ function guard(v: number[], i: number, dx: number, dy: number, dz: number) {
 /** Build the keyframes for the chosen action, starting from the pose she is in (`b.sk` must be current). */
 export function buildSave(pl: Plan, b: KeeperBrain) {
   const { action, side, near, P, ts, tC, x0 } = pl, far = (1 - near) as 0 | 1;
-  const z = KEEPER_HOME.z, dx = P.x - x0, adx = Math.abs(dx);
+  const z = pl.z, dx = P.x - x0, adx = Math.abs(dx);
   const k0 = startKey(b), base = readyKey(x0, z);
   // arrive a little before the ball and hold there; a very late decision arrives late
-  const ta = Math.max(tC - 0.04, ts + 0.17), tm = lerp(ts, ta, 0.45);
+  const ta = Math.max(tC - 0.04, ts + 0.17);
   const c = base.slice(), m: number[] = [];
   for (let i = 0; i < 2; i++) { set(c, PALM + 3 * i, 0, 0, 1); c[FIST + i] = 0.05; foot(c, i, k0[FOOT + 3 * i], D.ankle, k0[FOOT + 3 * i + 2]); }
   const keys: Key[] = [{ t: ts, v: k0 }];
@@ -205,14 +207,17 @@ export function buildSave(pl: Plan, b: KeeperBrain) {
     m.push(...fit(v));
   }
 
-  keys.push({ t: tm, v: m }, { t: ta, v: c }, { t: Math.max(tC + 0.07, ta + 0.05), v: c.slice() });
+  // her hips only travel so fast: with too little time she arrives late
+  const leg = (p: number[], q: number[]) => Math.hypot(q[PEL] - p[PEL], q[PEL + 1] - p[PEL + 1]);
+  const tr = Math.max(ta, ts + Math.max(leg(k0, m) / 0.45, leg(m, c) / 0.55) / HIP_SPEED);
+  keys.push({ t: lerp(ts, tr, 0.45), v: m }, { t: tr, v: c }, { t: Math.max(tC + 0.07, tr + 0.05), v: c.slice() });
   pl.keys = keys;
   recover(pl, keys[keys.length - 1]);
 }
 
 /** from the held contact pose back to the set position: a couple of steps, or down on the floor and up again */
 function recover(pl: Plan, from: Key) {
-  const { action, side, near, keys } = pl, far = (1 - near) as 0 | 1, z = KEEPER_HOME.z, c = from.v;
+  const { action, side, near, keys } = pl, far = (1 - near) as 0 | 1, z = pl.z, c = from.v;
   let t = from.t;
   const add = (dt: number, v: number[]) => { t += dt; keys.push({ t, v }); };
   if (action === 'dive') {
