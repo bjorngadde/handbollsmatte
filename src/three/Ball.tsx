@@ -114,10 +114,9 @@ export const Ball = forwardRef<BallViewApi>(function Ball(_, ref) {
       clock.current += dt;
       const t = clock.current, hs = hist.current;
       const ready = phase === 'ready', drag = phase === 'drag';
-      const bob = ready ? Math.sin(t * 2.2) * 0.03 : 0;
-      m.position.set(sim.pos.x, sim.pos.y + bob, sim.pos.z);
+      m.position.copy(sim.pos);
       // roll: integrate the spin as a rotation about its own axis
-      if (ready || drag) _a.set(0.25, 0.9, 0.1); else _a.copy(sim.spin);
+      if (ready || drag) _a.set(0, 0, 0); else _a.copy(sim.spin); // it is in her hand: no motion of its own
       const w = _a.length();
       if (w > 1e-4) { _q.setFromAxisAngle(_a.divideScalar(w), w * dt); m.quaternion.premultiply(_q); }
       // floor blob that sharpens as the ball nears the floor
