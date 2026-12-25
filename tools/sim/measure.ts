@@ -1,3 +1,4 @@
+import { GRIP } from '../../src/three/keeper/grip';
 // What the visible body does: everything is read off the real skinned rig's bones, after the frame's pose is final.
 import * as THREE from 'three';
 import type { CharacterRig } from '../../src/three/character/rig';
@@ -74,7 +75,7 @@ export function measureKeeper(w: World, s: Shot, x: number, y: number): KeeperRo
   let plan = 'none', action = 'none', side = 0, dx = 0, cy = 0, limb = '-', readErr: number | null = null, limbToBall: number | null = null, limbToAim: number | null = null, atContact: Record<string, number> | null = null;
 
   let heldT = -1, heldGap: number | null = null, heldSettled: number | null = null, heldJump: number | null = null, lastMid: THREE.Vector3 | null = null;
-  const lastBall = V(), palm = (sd: string) => bonePos(rig, `hand_${sd}`).add(bonePos(rig, `middle_01_${sd}`)).multiplyScalar(0.5);
+  const lastBall = V(), lastL = V(), lastR = V(), palm = (sd: string) => bonePos(rig, `hand_${sd}`).add(bonePos(rig, `middle_01_${sd}`)).multiplyScalar(0.5);
 
   const result = playShot(w, s, (f: Frame) => {
     t += f.dt;
@@ -84,12 +85,14 @@ export function measureKeeper(w: World, s: Shot, x: number, y: number): KeeperRo
         // the catch frame itself only stops the ball; her hands take it from the next one
         if (heldT >= 0) {
           heldT += f.dt * f.g.scale; // game time: a save is replayed in slow motion
-          const gap = Math.min(l.distanceTo(ball), r.distanceTo(ball)), jump = ball.clone().sub(lastBall).sub(mid).add(lastMid!).length();
+          // while her palms are too far apart to both be on it (a one-handed catch), the ball may ride with either one
+          const moved = ball.clone().sub(lastBall), off = (now: THREE.Vector3, was: THREE.Vector3) => moved.distanceTo(now.clone().sub(was));
+          const gap = Math.min(l.distanceTo(ball), r.distanceTo(ball)), jump = lastL.distanceTo(lastR) > GRIP.apart ? Math.min(off(l, lastL), off(r, lastR)) : off(mid, lastMid!);
           heldGap = Math.max(heldGap ?? 0, gap); heldJump = Math.max(heldJump ?? 0, jump);
           if (heldT > SETTLE) heldSettled = Math.max(heldSettled ?? 0, gap);
         } else heldT = 0;
       }
-      lastMid = mid; lastBall.copy(ball);
+      lastMid = mid; lastL.copy(l); lastR.copy(r); lastBall.copy(ball);
     }
     const feet = ['ball_r', 'ball_l', 'foot_r', 'foot_l'].map((n) => bonePos(rig, n));
     if (f.stage === 'ready' && t < 2.2) { ['ball_r', 'ball_l', 'foot_r', 'foot_l'].forEach((n, i) => { rest[n] = Math.min(rest[n], feet[i].y); }); return; }
