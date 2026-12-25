@@ -38,7 +38,7 @@ export async function createWorld() {
   const layer = new ClipLayer(rig, lib);
   const keeper = createKeeperHandle({
     sk, mode: 'anna', rig, layer, dir: new KeeperClips(layer, brain.current), limits: new KeeperLimits(rig), phys: new CharacterPhysics(rig), grip: new HandGrip(rig),
-    brain, vis: { current: null }, gather: { on: false, t: 0, off: new THREE.Vector3() }, ballVel: new THREE.Vector3(),
+    brain, vis: { current: null }, gather: { on: false, t: 0, one: -1, off: new THREE.Vector3() }, ballVel: new THREE.Vector3(),
   });
 
   const body = createShooterBody(maja.scene, HOME_KIT);
