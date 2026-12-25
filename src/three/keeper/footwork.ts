@@ -20,7 +20,8 @@ export function lateral(b: KeeperBrain, dt: number, f: KeeperFrame, vmax: number
     b.tx = clamp(f.aim.x * (0.1 + 0.7 * b.read), -1.0, 1.0);
     if (lvl === 'svar' && b.t > b.feintUntil + 0.8 && b.rng() < dt * 0.5) { b.feintUntil = b.t + 0.55; b.feintDir = b.rng() < 0.5 ? -1 : 1; b.tx += b.feintDir * 0.3; }
   } else if (b.phase === 'ready' && b.t > b.nextWander) {
-    b.tz = KEEPER_HOME.z + (b.rng() < 0.3 ? 0.2 + 0.4 * b.rng() : 0);
+    const fwd = b.rng() < 0.3 ? 0.2 + 0.4 * b.rng() : 0;
+    if (!b.armed) b.tz = KEEPER_HOME.z + fwd;
     b.tx = clamp((b.rng() - 0.5) * 0.9, -0.45, 0.45); b.nextWander = b.t + 1.3 + b.rng() * 1.6;
   }
   const want = clamp((b.tx - b.x) * 5, -vmax * (f.aim ? 0.8 : 0.45), vmax * (f.aim ? 0.8 : 0.45));
@@ -28,7 +29,7 @@ export function lateral(b: KeeperBrain, dt: number, f: KeeperFrame, vmax: number
   b.vx += dv;
   if (Math.abs(b.tx - b.x) < 0.015 && Math.abs(b.vx) < 0.05) b.vx = 0;
   // forwards and back; she holds her ground once the ball is in the air
-  const wz = b.phase === 'react' ? 0 : clamp((b.tz - b.z) * 4, -0.8, f.aim ? 1.3 : 0.6);
+  const wz = b.phase === 'react' ? 0 : clamp((b.tz - b.z) * 4, -0.8, b.armed ? 1.3 : 0.6);
   b.vz += clamp(wz - b.vz, -6 * dt, 6 * dt);
   if (Math.abs(b.tz - b.z) < 0.015 && Math.abs(b.vz) < 0.05) b.vz = 0;
 }

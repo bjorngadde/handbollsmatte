@@ -31,7 +31,8 @@ const v = () => new THREE.Vector3();
 export class KeeperBrain {
   t = 0;
   x = 0; y = 0; z = KEEPER_HOME.z; vx = 0; vz = 0;
-  tz = KEEPER_HOME.z; private aiming = false;
+  tz = KEEPER_HOME.z;
+  armed = false; private stepOut = 0; // the ball is in play: how far off her line she has chosen to stand
   phase: Phase = 'ready';
   plan: Plan | null = null;
   /** the save keyframe being acted out this frame (world space, see save.ts) */
@@ -167,17 +168,20 @@ export class KeeperBrain {
       }
     }
     this.x += this.vx * dt; this.z += this.vz * dt;
-    if (!!f.aim !== this.aiming) {
-      this.aiming = !!f.aim;
+    const armed = this.ballPhase === 'ready' || this.ballPhase === 'drag';
+    if (armed && !this.armed) {
       // its own stream per shot, so the choice never depends on the frame rate
       const r = mulberry(this.seed * 31337 + this.shots * 7919);
-      if (this.aiming) this.tz = KEEPER_HOME.z + (r() < lp.advance ? 0.35 + 0.45 * r() : 0);
+      const go = r() < lp.advance || this.shots === 0; // always on the first ball, so the player learns she does
+      this.stepOut = go ? 0.8 + 0.6 * r() : 0;
     }
+    this.armed = armed;
+    if (armed) this.tz = KEEPER_HOME.z + this.stepOut;
     if (lateralFree) lateral(this, dt, f, lp.shuffle);
     else if (this.phase !== 'save') { /* standing still during moods */ this.vx *= Math.exp(-dt * 6); }
     if (this.phase !== 'save') {
       this.y = Math.max(this.ex.hop, this.y - 2.5 * dt);
-      if (!lateralFree) { this.vz = 0; this.tz = KEEPER_HOME.z; this.z += clamp(KEEPER_HOME.z - this.z, -0.7 * dt, 0.7 * dt); } // back to her line
+      if (!lateralFree) { this.vz = 0; this.z += clamp(KEEPER_HOME.z - this.z, -0.7 * dt, 0.7 * dt); } // back to her line
     }
 
     // plant / unplant feet (capture where they are so there is no pop)

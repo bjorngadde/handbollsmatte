@@ -114,7 +114,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     fire,
     hint: showHint,
     devState: () => ({
-      keeperX: +(keeper.current?.root(new THREE.Vector3()).x ?? 0).toFixed(2), time: g.time, phase: g.phase, pending: g.pending,
+      keeperX: +(keeper.current?.root(new THREE.Vector3()).x ?? 0).toFixed(2), keeperZ: +(keeper.current?.root(new THREE.Vector3()).z ?? 0).toFixed(2), kb: (({ z, tz, armed, shots, phase, seed }: any) => [z, tz, armed, shots, phase, seed])(keeper.current?.brain() ?? {}), time: g.time, phase: g.phase, pending: g.pending,
       mood: g.mood, caught: g.caught, shot: g.director.shot, aim: g.aim?.toArray().map((v) => +v.toFixed(2)) ?? null, dragT: +g.dragT.toFixed(2), pos: g.sim.pos.toArray().map((v) => +v.toFixed(2)),
     }),
   });
