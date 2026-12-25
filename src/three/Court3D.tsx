@@ -16,7 +16,6 @@ import Ball from './Ball';
 import AimGuide, { type AimGuideApi } from './AimGuide';
 import { Keeper, type KeeperHandle } from './keeper/Keeper';
 import { Shooter, type ShooterHandle } from './shooter/Shooter';
-import type { View } from './director';
 import Confetti, { type ConfettiApi } from './Confetti';
 import Overlay, { emptyOverlay, type OverlayState } from './game/Overlay';
 import { BANNER, READ_LINES, pickLine } from './game/script';
@@ -43,8 +42,6 @@ interface Props {
 const FIXED_DT = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('dt')) || 0 : 0;
 // how much of the aim guide each level shows: the full arc, half of it, or only a faint target ring
 const AIM: Record<Level, number> = { latt: 1, medel: 0.5, svar: 0 };
-// third person (over the shooter's shoulder) unless ?view=fp asks for the shooter's own eyes
-const VIEW: View = new URLSearchParams(location.search).get('view') === 'fp' ? 'fp' : 'tp';
 const WINDUP = 0.3; // seconds of dragging until the shooter is fully wound up
 
 type SetOverlay = React.Dispatch<React.SetStateAction<OverlayState>>;
@@ -83,7 +80,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
   const props = useRef({ armed, level, goals, taunt, thinking, activity, paused, onResult });
   props.current = { armed, level, goals, taunt, thinking, activity, paused, onResult };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const g = useMemo(() => createGameState(taunt, activity, VIEW), []);
+  const g = useMemo(() => createGameState(taunt, activity), []);
 
   const setMood = (m: Exclude<Mood, 'idle'>, secs: number) => {
     g.mood = m; g.moodT = secs;
@@ -99,7 +96,13 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
   }
 
   function fire(aim: THREE.Vector3, speed: number, curve: number) {
-    shooter.current?.throw({ aim, speed, curve }); // the ball leaves her hand where it is right now
+    g.phase = 'drag'; // she still has it until her arm comes through
+    g.throwing = { aim, speed, curve };
+    shooter.current?.throw(g.throwing);
+  }
+
+  function release({ aim, speed, curve }: NonNullable<typeof g.throwing>) {
+    g.throwing = null;
     const s = launch(g.sim.pos.clone(), aim, speed, curve);
     g.sim.pos.copy(s.pos); g.sim.vel.copy(s.vel); g.sim.spin.copy(s.spin);
     resetBallState(g.sim); // physics keeps per-shot contact state keyed by the sim object
@@ -140,12 +143,12 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     const sdt = dt * g.scale;
 
     // arm / disarm the ball
-    if (P.armed && !g.wasArmed) { placeBall(g); g.phase = 'ready'; g.readyT = 0; g.pending = null; g.judge.reset(); if (d.shot !== 'intro') d.set('home'); }
-    if (!P.armed && g.wasArmed && g.phase !== 'flying') g.phase = 'hidden';
+    if (P.armed && !g.wasArmed) { placeBall(g); g.throwing = null; g.phase = 'ready'; g.readyT = 0; g.pending = null; g.judge.reset(); if (d.shot !== 'intro') d.set('home'); }
+    if (!P.armed && g.wasArmed && g.phase !== 'flying' && !g.throwing) g.phase = 'hidden';
     g.wasArmed = P.armed;
     if (g.phase === 'ready') { g.readyT += dt; if (g.readyT > 2.2) showHint(true); }
 
-    if (g.phase === 'drag') g.dragT += dt;
+    if (g.phase === 'drag' && !g.throwing) g.dragT += dt;
     // a long aim lets the keeper read the shot (keeper/plan.ts): she says so, once per ball, so the player learns to shoot sooner
     if (g.phase !== 'drag') g.readSaid = false;
     else if (!g.readSaid && g.mood === 'idle' && readAfter(g.dragT) > 0.3) {
@@ -163,13 +166,14 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
       tease: () => { sfx.ticktock(); arena.current?.react('tease'); },
     });
 
-    // third person: the shooter winds up while the player drags, and carries the ball until the throw
+    // the shooter winds up while the player drags, and carries the ball until the throw
     const sh = shooter.current;
     if (sh) {
       if (g.phase === 'drag') g.pull = Math.min(1, g.dragT / WINDUP);
       sh.update(sdt, { phase: g.phase, drag: g.phase === 'drag' ? { pull: g.pull, aim: g.aim } : null, ball: g.sim.pos, time: g.time });
       if (g.phase === 'ready' || g.phase === 'drag' || g.phase === 'hidden') sh.hand(g.sim.pos);
     }
+    if (g.throwing && (!sh || sh.released())) release(g.throwing);
 
     // keeper first, so its colliders are current for this frame's physics
     const kp = keeper.current;
@@ -244,7 +248,7 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
       <Arena ref={arena} />
       <Goal ref={goal} />
       <Keeper ref={keeper} kit={kit} />
-      {VIEW === 'tp' && <Shooter ref={shooter} />}
+      <Shooter ref={shooter} />
       <Ball ref={ballView} />
       <AimGuide ref={guide} />
       <Confetti ref={confetti} />

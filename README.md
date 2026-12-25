@@ -29,16 +29,16 @@ npm run build    # typkontroll + dist/index.html (en fil) och 3D-modellerna (dis
 
 React 18 + Vite + TypeScript, och en liten Node-server utan beroenden (`server/server.mjs`). Frågorna skapas i `src/questions.ts`, ljuden syntetiseras med Web Audio i `src/sound.ts`.
 
-### 3D-planen
+### Planen
 
-Planen är 3D (three.js via React Three Fiber) i `src/three/`. `src/three/Court3D.tsx` tar samma props som den gamla
-2D-planen (`src/Court.tsx`), som finns kvar: `?2d` i adressen, eller en enhet utan WebGL2, ger 2D. Allt är
+Planen är 3D (three.js via React Three Fiber) i `src/three/`, med inkörsporten `src/three/Court3D.tsx`. Den kräver
+WebGL2. Allt är
 genererat i kod, utom figurerna och publiken som är GLB-filer från Blender. Sidan är en HTML-fil och modellerna
 ligger som egna filer bredvid (`dist/*.glb`, med hash i namnet så att servern kan cacha dem länge). Den som
 publicerar `dist/` någon annanstans måste ta med `.glb`-filerna.
 
 - `Court3D.tsx` spelloopen, med delarna i `game/` (svep, tillstånd, humör, resultat, text); `director.ts` kameran (TV-vinklar, slowmo, klipp)
-- Tredjepersonsvy som standard: skytten Maja (`shooter/`) laddar upp medan man sveper och kastar; `?view=fp` ger förstapersonsvyn
+- Kameran står bakom skytten Maja (`shooter/`), som laddar upp medan man sveper och kastar
 - `character/` delad figurmotor (GLB, skelett, ansikte, ögon, hår, dräkt) för målvakten Anna och skytten Maja; figurerna byggs i Blender (`tools/keeper`), publiken i `tools/crowd`
 - `physics.ts` bollens flykt (luftmotstånd, skruv, studs), stolpar, nät och domaren (`ShotJudge`); `flick.ts` svep → skott
 - `keeper/` målvakten: skelett, utseende, ansikte, räddningar (`plan.ts` har svårighetsgraderna), humör. Hon läser

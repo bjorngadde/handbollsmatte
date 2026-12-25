@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BALL_READY } from '../constants';
 import { FlickGesture, type Sample } from '../flick';
 import { guidePath } from '../physics';
 import type { AimGuideApi } from '../AimGuide';
@@ -46,15 +45,6 @@ export function useFlickInput(g: GameState, guide: React.RefObject<AimGuideApi>,
       if (e.pointerId !== pointer || g.phase !== 'drag' || !drag.current || on.current.paused()) return;
       const p = pos(e);
       drag.current.add(p, el.clientHeight);
-      if (g.view === 'fp') { // first person: the ball follows the finger a little (third person: it stays in her hand)
-        const s0 = drag.current.start;
-        const k = 2.2 / Math.max(300, el.clientHeight);
-        g.sim.pos.set(
-          BALL_READY.x + THREE.MathUtils.clamp((p.x - s0.x) * k, -0.4, 0.4),
-          BALL_READY.y + THREE.MathUtils.clamp(-(p.y - s0.y) * k * 0.5, -0.15, 0.25),
-          BALL_READY.z + THREE.MathUtils.clamp((p.y - s0.y) * k * 0.3, -0.25, 0.1),
-        );
-      }
     };
     const cancel = (e: PointerEvent) => {
       if (e.pointerId !== pointer) return;

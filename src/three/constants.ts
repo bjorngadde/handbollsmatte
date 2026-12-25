@@ -24,7 +24,7 @@ export const GOAL_AREA_R = 6; // 6 m line (D-shaped: quarter circles round each 
 export const FREE_THROW_R = 9; // 9 m dashed line
 export const KEEPER_LINE_Z = 4; // 4 m keeper restraining line (short line)
 
-/** Where the ball floats, ready to be flicked: in front of the shooter at the 7 m mark. */
+/** Where a shot starts before her hand has taken over (and in the labs and tests). */
 export const BALL_READY = new THREE.Vector3(0, 1.0, 7.35);
 
 /** The keeper's home: standing ~0.6 m out from the goal line, centred. */
@@ -33,12 +33,12 @@ export const KEEPER_HOME = new THREE.Vector3(0, 0, 0.6);
 /** A goal that crosses the line within this distance of a post's inner edge is "KRYSSET!" (bonus). */
 export const CORNER_EDGE = 0.42;
 
-/** Main shooter camera: behind and above the 7 m mark, pitched down so the court reads under the ball. */
-export const CAM_HOME = { pos: new THREE.Vector3(0, 2.2, 10.4), look: new THREE.Vector3(0, 0.75, 0) };
-
 /** Typical shot speeds (m/s). Slower than real handball so the keeper's reaction is visible. */
 export const SHOT_SPEED_MIN = 9.5; // about the slowest throw that still reaches the goal from 7 m
 export const SHOT_SPEED_MAX = 17;
 
-/** Third-person view: where the shooter stands (just behind the 7 m line, a little left so her right hand is central). */
+/** Where the shooter stands (just behind the 7 m line, a little left so her right hand is central). */
 export const SHOOTER_SPOT = new THREE.Vector3(-0.22, 0, 7.75);
+
+/** Main camera: behind and right of the shooter, over her throwing shoulder. */
+export const CAM_HOME = { pos: SHOOTER_SPOT.clone().add(new THREE.Vector3(0.5, 2.35, 3.3)), look: new THREE.Vector3(0.0, 0.8, 0) };

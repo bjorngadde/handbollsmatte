@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALL_READY, CAM_HOME, SHOOTER_SPOT } from './constants';
+import { BALL_READY, CAM_HOME } from './constants';
 
 /*
  * The camera director: a TV-style camera operator. The game tells it what is happening (set a shot),
@@ -32,14 +32,6 @@ function spring(x: THREE.Vector3, vel: THREE.Vector3, target: THREE.Vector3, w: 
   }
 }
 
-export type View = 'fp' | 'tp'; // first person (the shooter's eyes) or third person (over the shooter's shoulder)
-
-/** Home camera per view. Third person: behind and right of the shooter, over her throwing shoulder. */
-export const HOME: Record<View, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-  fp: CAM_HOME,
-  tp: { pos: SHOOTER_SPOT.clone().add(new THREE.Vector3(0.5, 2.35, 3.3)), look: new THREE.Vector3(0.0, 0.8, 0) },
-};
-
 export class Director {
   shot: Shot = 'home';
   private home = CAM_HOME;
@@ -48,10 +40,6 @@ export class Director {
   private pos = CAM_HOME.pos.clone();
   private look = CAM_HOME.look.clone();
 
-  constructor(view: View = 'fp') {
-    this.home = HOME[view];
-    this.pos.copy(this.home.pos); this.look.copy(this.home.look);
-  }
   private pv = v();
   private lv = v();
   private fov = 40;

@@ -1,9 +1,8 @@
 import type * as THREE from 'three';
 import type { Level } from '../questions';
-import type { ShotResult } from '../Court';
 
-export type { ShotResult };
 export type Mood = 'idle' | 'laugh' | 'cheer' | 'sad' | 'tease';
+export type ShotResult = 'goal' | 'corner' | 'save' | 'post' | 'miss' | 'weak';
 export type BallPhase = 'hidden' | 'ready' | 'drag' | 'flying' | 'done';
 
 /** A capsule collider in world space: segment a–b swept by radius r. */
@@ -107,8 +106,9 @@ export interface ShooterApi {
   update(dt: number, f: ShooterFrame): void;
   /** World position of the ball in her throwing hand (valid after update); the game parks the ball there. */
   hand(out: THREE.Vector3): THREE.Vector3;
-  /** The release: the ball leaves her hand now with this shot; she whips the arm through and follows through. */
+  /** She starts the throw: whips the arm through and follows through. The ball leaves her hand when released() turns true. */
   throw(shot: { aim: THREE.Vector3; speed: number; curve: number }): void;
+  released(): boolean;
   /** After the result: celebrate a goal, react to a save / miss. */
   outcome(r: ShotResult): void;
   root(out: THREE.Vector3): THREE.Vector3;

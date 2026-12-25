@@ -40,6 +40,8 @@ export class ShooterBrain extends KeeperBrain {
   }
 
   // ---- gameplay hooks
+  /** s from release() until her arm has swung forward and the ball leaves the hand */
+  get releaseAt() { return 0.2 * (1.15 - 0.3 * this.pw); }
   release(shot: { aim: THREE.Vector3; speed: number }) { this.mode = 'throw'; this.mt = 0; this.pw = clamp((shot.speed - 9.5) / 7.5, 0, 1); this.easeK = 0.3; this.lookFixed = this.lookFixed ?? new THREE.Vector3(); this.lookFixed.copy(shot.aim); this.bias = this.aimBias(shot.aim, 1); this.queued = null; }
   result_(r: ShotResult) { if (this.mode === 'throw' && this.mt < 0.5) this.queued = r; else this.startReact(r); }
   private startReact(r: ShotResult) { this.result = r; this.mode = 'react'; this.mt = 0; this.easeK = 1.8; this.setStance('thrown', 0.3); }

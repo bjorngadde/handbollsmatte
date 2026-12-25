@@ -73,7 +73,7 @@ function ballTextures() {
   return cache;
 }
 
-let softTex: THREE.CanvasTexture | null = null, ringTex: THREE.CanvasTexture | null = null;
+let softTex: THREE.CanvasTexture | null = null;
 function radial(stops: [number, string][]) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d')!, r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -82,7 +82,6 @@ function radial(stops: [number, string][]) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const soft = () => softTex ??= radial([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']]);
-const ring = () => ringTex ??= radial([[0, 'rgba(255,255,255,0)'], [0.62, 'rgba(255,255,255,0)'], [0.8, 'rgba(255,255,255,1)'], [0.88, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0)']]);
 
 const TRAIL = 16;
 const _q = new THREE.Quaternion(), _a = new THREE.Vector3(), _t = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -92,8 +91,7 @@ export const Ball = forwardRef<BallViewApi>(function Ball(_, ref) {
   const camera = useThree((s) => s.camera);
   const tx = useMemo(() => ballTextures(), []);
   const root = useRef<THREE.Group>(null), mesh = useRef<THREE.Mesh>(null), blob = useRef<THREE.Mesh>(null);
-  const halo = useRef<THREE.Sprite>(null), floorRing = useRef<THREE.Mesh>(null), trail = useRef<THREE.Mesh>(null);
-  const clock = useRef(0);
+  const trail = useRef<THREE.Mesh>(null);
   const hist = useRef<{ pts: THREE.Vector3[]; n: number; last: BallPhase }>({ pts: Array.from({ length: TRAIL }, () => new THREE.Vector3()), n: 0, last: 'hidden' });
   const trailGeo = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -111,8 +109,7 @@ export const Ball = forwardRef<BallViewApi>(function Ball(_, ref) {
       if (!r || !m) return;
       r.visible = phase !== 'hidden';
       if (!r.visible) return;
-      clock.current += dt;
-      const t = clock.current, hs = hist.current;
+      const hs = hist.current;
       const ready = phase === 'ready', drag = phase === 'drag';
       m.position.copy(sim.pos);
       // roll: integrate the spin as a rotation about its own axis
@@ -126,22 +123,6 @@ export const Ball = forwardRef<BallViewApi>(function Ball(_, ref) {
         const s = BALL_R * 2.5 * (1 + h * 0.55);
         blob.current.scale.set(s, s, 1);
         (blob.current.material as THREE.MeshBasicMaterial).opacity = 0.62 / (1 + h * 2.4);
-      }
-      // inviting pulse while ready
-      const on = ready || drag;
-      if (halo.current) {
-        halo.current.visible = on;
-        const p = 1 + 0.12 * Math.sin(t * 3.2);
-        halo.current.position.copy(m.position);
-        halo.current.scale.setScalar(BALL_R * (drag ? 5 : 4.2) * p);
-        halo.current.material.opacity = (drag ? 0.4 : 0.22) + 0.08 * Math.sin(t * 3.2);
-      }
-      if (floorRing.current) {
-        floorRing.current.visible = on;
-        floorRing.current.position.set(sim.pos.x, 0.006, sim.pos.z);
-        const p = (t * 0.7) % 1;
-        floorRing.current.scale.setScalar(0.6 + p * 0.7);
-        (floorRing.current.material as THREE.MeshBasicMaterial).opacity = Math.sin(p * Math.PI) * 0.3;
       }
       // speed ribbon
       const tr = trail.current;
@@ -183,13 +164,6 @@ export const Ball = forwardRef<BallViewApi>(function Ball(_, ref) {
       <mesh ref={blob} rotation-x={-Math.PI / 2} renderOrder={1}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial map={soft()} color="#02060f" transparent opacity={0.5} depthWrite={false} />
-      </mesh>
-      <sprite ref={halo} visible={false} renderOrder={2}>
-        <spriteMaterial map={soft()} color="#ffe27a" transparent opacity={0.3} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </sprite>
-      <mesh ref={floorRing} rotation-x={-Math.PI / 2} visible={false} renderOrder={1}>
-        <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial map={ring()} color="#ffe27a" transparent opacity={0.4} blending={THREE.AdditiveBlending} depthWrite={false} />
       </mesh>
       <mesh ref={trail} geometry={trailGeo} frustumCulled={false} visible={false} renderOrder={3}>
         <meshBasicMaterial vertexColors transparent blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} />

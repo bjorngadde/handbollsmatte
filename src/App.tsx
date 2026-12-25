@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Court2D, { type ShotResult } from './Court';
-import Court3D from './three/Court3D';
+import Court from './three/Court3D';
+import type { ShotResult } from './three/types';
 import { LEVELS, OPS, QuestionBank, type Op, type Question } from './questions';
 import { addScore, clearScores, loadScores, loadSettings, saveSettings, type Score, type Settings } from './storage';
 import { isMuted, setMuted, sfx, unlockAudio } from './sound';
@@ -11,12 +11,7 @@ import { NAME_MAX, fetchBoard, qualifies, submitScore, validName, type Board, ty
 type Screen = 'start' | 'play' | 'end';
 interface Result { points: number; goals: number; shots: number; correct: number; wrong: number; bestStreak: number; rank: number; scores: Score[]; vs: Challenge | null; }
 
-// 3D court unless ?2d is in the address or the device has no WebGL2
-const use3D = (() => {
-  if (new URLSearchParams(location.search).has('2d')) return false;
-  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
-})();
-const Court = use3D ? Court3D : Court2D;
+const hasWebGL2 = (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } })();
 
 const labelFor = (s: Settings) => `${s.ops.join(' ')} · ${LEVELS.find((l) => l.id === s.level)!.label} · ${s.minutes} min`;
 
@@ -285,7 +280,7 @@ function Game({ settings, vs, onEnd, onQuit }: { settings: Settings; vs: Challen
       )}
 
       <div className="courtwrap">
-        <Court armed={phase === 'shoot'} level={settings.level} goals={st.goals} taunt={st.wrong} thinking={phase === 'question' && !paused} activity={activity} paused={paused} kit={kitFor(settings.keeper)} onResult={onResult} />
+        {!hasWebGL2 ? <p className="nowebgl">Den här enheten kan tyvärr inte visa 3D-planen. Prova en nyare webbläsare eller telefon.</p> : <Court armed={phase === 'shoot'} level={settings.level} goals={st.goals} taunt={st.wrong} thinking={phase === 'question' && !paused} activity={activity} paused={paused} kit={kitFor(settings.keeper)} onResult={onResult} />}
         {timeUp && phase === 'shoot' && <div className="lastshot">Sista skottet!</div>}
         {vs && <div className={`vs ${st.points > vs.points ? 'ahead' : ''}`}>{st.points > vs.points ? `Du leder över ${vs.name}!` : `Slå ${vs.name}: ${vs.points}`}</div>}
       </div>
