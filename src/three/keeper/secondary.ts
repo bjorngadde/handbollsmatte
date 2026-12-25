@@ -23,7 +23,7 @@ export class Secondary {
   ax = 0; ay = 0;
 
   update(b: KeeperBrain, dt: number) {
-    const vy = b.vy + b.vel[CH.pel + 1], vx = b.vx;
+    const vy = b.vel[CH.pel + 1], vx = b.vx;
     const w = [b.vel[CH.tor], b.vel[CH.tor + 1], b.vel[CH.tor + 2], b.vel[CH.pelR], b.vel[CH.pelR + 1], b.vel[CH.pelR + 2]];
     if (!this.ready) { this.pvx = vx; this.pvy = vy; this.ready = true; }
     this.ax += (clamp((vx - this.pvx) / dt, -30, 30) - this.ax) * Math.min(1, dt * 25);

@@ -47,7 +47,8 @@ export function stepThrow(g: GameState, sdt: number, c: Cast, on: ShotHooks) {
     sh.update(sdt, { phase: g.phase, drag: g.phase === 'drag' ? { pull: g.pull, aim: g.aim } : null, ball: g.sim.pos, time: g.time });
     if (g.phase === 'ready' || g.phase === 'drag' || g.phase === 'hidden') sh.hand(g.sim.pos);
   }
-  if (g.throwing && (!sh || sh.released())) release(g, c, on);
+  // no physics this frame for a ball just thrown: it is drawn where the hand let go of it
+  if (g.throwing && (!sh || sh.released())) { release(g, c, on); g.acc = -sdt; }
 }
 
 /** keeper first, so its colliders are current for this frame's physics; then the ball */

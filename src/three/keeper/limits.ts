@@ -39,10 +39,10 @@ export class KeeperLimits {
         this.joints.push({ q, prev: q.clone(), speed, rest: q.clone(), range: rad(degrees), hinge });
       };
       add('upperarm', 24);
-      add('lowerarm', 30, 145, 'hand', 15);
+      add('lowerarm', 24, 145, 'hand', 15);
       add('hand', 22, 65);
       add('thigh', 20);
-      add('calf', 26, 145, 'foot', 22);
+      add('calf', 24, 145, 'foot', 22);
       add('foot', 20, 55);
     }
   }

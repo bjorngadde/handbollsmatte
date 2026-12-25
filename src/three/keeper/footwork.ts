@@ -22,7 +22,6 @@ export function lateral(b: KeeperBrain, dt: number, f: KeeperFrame, vmax: number
   } else if (b.t > b.nextWander) {
     b.tx = clamp((b.rng() - 0.5) * 0.9, -0.45, 0.45); b.nextWander = b.t + 1.3 + b.rng() * 1.6;
   }
-  if (b.stepMode) { b.vx = 0; return; } // captured side steps move her (clipdir.ts)
   const want = clamp((b.tx - b.x) * 5, -vmax * (f.aim ? 0.8 : 0.45), vmax * (f.aim ? 0.8 : 0.45));
   const dv = clamp(want - b.vx, -9 * dt, 9 * dt);
   b.vx += dv;

@@ -153,21 +153,16 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
           const x = (rnd() * 2 - 1) * (GOAL_HALF - 0.05), y = 0.1 + rnd() * (GOAL_H - 0.2);
           A().reset(i + 1); sim.t = 0; sim.mood = 'idle'; sim.moodUntil = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
           for (let k = 0; k < 40; k++) step(1 / 60);
-          fire(x, y, 12, A()); const nm = () => A().clipDir()?.saveName || 'proc';
+          fire(x, y, 12, A()); const nm = () => A().brain().plan?.action || 'none';
           for (let k = 0; k < 180 && !sim.result; k++) step(1 / 60);
           const ok = sim.result === 'save'; st.n++; if (ok) st.s++;
           if (GOAL_HALF - Math.abs(x) < 0.4) { st.cn++; if (ok) st.cs++; }
           if (Math.abs(x) < 0.5) { st.nn++; if (ok) st.ns++; }
           if (ok && GOAL_HALF - Math.abs(x) < 0.4) (types['_corner'] as any as string[] ?? ((types['_corner'] as any) = [])).push(`${x.toFixed(2)},${y.toFixed(2)} ${sim.touchPart} P=${A().brain().plan?.P.x.toFixed(2)},${A().brain().plan?.P.y.toFixed(2)} ${nm()} bx=${A().brain().x.toFixed(2)}`);
-          const k = nm(); (types[k] ??= [0, 0, 0, 0])[0]++; { const mi = A().clipDir()?.miss ?? -1; if (mi >= 0) { types[k][2] += mi; types[k][3]++; } } if (ok) types[k][1]++;
+          const k = nm(); (types[k] ??= [0, 0, 0, 0])[0]++; if (ok) types[k][1]++;
         }
         sim.autoMood = true; setFx({ clips: true }); reset();
         return { level, ...st, rate: +(st.s / st.n * 100).toFixed(0), corners: +(st.cs / Math.max(1, st.cn) * 100).toFixed(0), near: +(st.ns / Math.max(1, st.nn) * 100).toFixed(0), types };
-      },
-      missDump: (level: Level, shots: number[][]) => {
-        sim.autoMood = false; sim.paused = true; sim.level = level; const out: string[] = [];
-        for (const [x, y] of shots) { A().reset(40); sim.t = 0; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.touchedOnce = false; for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); const d = A().clipDir()!; out.push(`${x},${y} ${sim.touchedOnce ? 'TOUCH' : 'miss'} ${d.saveName} d=${d.miss.toFixed(2)} ${d.missV}`); }
-        sim.autoMood = true; reset(); return out;
       },
       /** dev: near-body shots that were not saved: closest approach (gap to the nearest collider surface), when, and which clip */
       nearMiss: (level: Level, N = 80) => {
@@ -180,13 +175,13 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
           let gap = 9, gapT = 0, part = '';
           for (let k = 0; k < 80 && !sim.touchedOnce && !sim.result; k++) { step(1 / 60); for (const c of A().colliders()) { ab2.subVectors(c.b, c.a); const l2 = ab2.lengthSq(); ap2.subVectors(sim.ball.pos, c.a); cl.copy(c.a).addScaledVector(ab2, l2 > 1e-9 ? THREE.MathUtils.clamp(ap2.dot(ab2) / l2, 0, 1) : 0); const g = sim.ball.pos.distanceTo(cl) - c.r - BALL_R; if (g < gap) { gap = g; gapT = k / 60; part = c.part; } } }
           n++; if (sim.touchedOnce) { saves++; continue; }
-          const b = A().brain(), pl = b.plan, d = A().clipDir()!;
-          out.push(`${x.toFixed(2)},${y.toFixed(2)} ${d.saveName || 'proc'} type=${pl?.type} gap=${gap.toFixed(2)}@${gapT.toFixed(2)}(${part}) tC=${pl?.tC.toFixed(2)} P=${pl?.P.x.toFixed(2)},${pl?.P.y.toFixed(2)} aim=${d.miss.toFixed(2)} ${pl ? '' : 'NOPLAN'}`);
+          const pl = A().brain().plan;
+          out.push(`${x.toFixed(2)},${y.toFixed(2)} action=${pl?.action} gap=${gap.toFixed(2)}@${gapT.toFixed(2)}(${part}) tC=${pl?.tC.toFixed(2)} P=${pl?.P.x.toFixed(2)},${pl?.P.y.toFixed(2)} ${pl ? '' : 'NOPLAN'}`);
         }
         sim.autoMood = true; reset(); return [`saves ${saves}/${n}`, ...out];
       },
       /** dev: x / stage of the keeper while the aim moves */
-      shuffleTrace: () => { sim.autoMood = false; sim.paused = true; reset(); const out: string[] = []; for (let i = 0; i < 7 * 60; i++) { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; step(1 / 60); if (i % 12 === 0) out.push(`${t.toFixed(1)} x=${A().brain().x.toFixed(2)} tx=${A().brain().tx.toFixed(2)} ${A().clipDir()?.stageName}`); } sim.aim = null; sim.autoMood = true; reset(); return out; },
+      shuffleTrace: () => { sim.autoMood = false; sim.paused = true; reset(); const out: string[] = []; for (let i = 0; i < 7 * 60; i++) { const t = i / 60; sim.aim = t < 0.5 ? null : t < 2 ? new THREE.Vector3(1.6, 1, 0) : t < 3.5 ? new THREE.Vector3(-1.4, 1, 0) : t < 5 ? new THREE.Vector3(0.5, 1, 0) : null; step(1 / 60); if (i % 12 === 0) out.push(`${t.toFixed(1)} x=${A().brain().x.toFixed(2)} tx=${A().brain().tx.toFixed(2)} ${A().brain().phase}`); } sim.aim = null; sim.autoMood = true; reset(); return out; },
       /** dev: what is left of a reaction N seconds after a save / goal, over several seeds (arm channels vs the ready stance) */
       afterCheck: async (x: number, y: number, seeds = 12) => {
         const P = await import('../keeper/poses'); const out: string[] = []; sim.paused = true;
@@ -223,7 +218,7 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
         for (const y of ys) { const cells: string[] = [];
           for (const x of xs) { let n = 0, nm = '';
             for (let k = 0; k < seeds; k++) { A().reset(40 + k); sim.t = 0; sim.mood = 'idle'; sim.ball.phase = 'ready'; sim.ball.pos.copy(BALL_READY); sim.result = ''; sim.aim = null; sim.touchedOnce = false;
-              for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); if (sim.touchedOnce) n++; if (k === 0) nm = (A().clipDir()?.saveName || 'proc').replace('save_', '').slice(0, 9); }
+              for (let i = 0; i < 40; i++) step(1 / 60); fire(x, y, 12, A()); for (let i = 0; i < 80 && !sim.touchedOnce && !sim.result; i++) step(1 / 60); if (sim.touchedOnce) n++; if (k === 0) nm = (A().brain().plan?.action || 'none').replace('save_', '').slice(0, 9); }
             cells.push(`${n}:${nm}`.padEnd(13)); }
           rows.push(`y=${y} ` + cells.join(' ')); }
         sim.autoMood = true; setFx({ clips: true }); reset(); return rows;
@@ -234,8 +229,8 @@ function Scene({ setKit, frame }: { setKit: (k: KeeperId) => void; frame: React.
         for (let i = 0; i < 60; i++) step(1 / 60);
         sim.ev = { kind: 'shot', x, y, speed: 12 }; fire(x, y, 12, A());
         for (let i = 0; i < Math.round(T * 60); i++) {
-          step(1 / 60); const d = A().clipDir(), L = A().clips();
-          ['foot_r', 'foot_l'].forEach((n, k) => { rig.bone(n).getWorldPosition(v); const j = v.distanceTo(prev[k]); if (i > 0 && j > 0.04) out.push(`${i}:${n}:${(j * 100).toFixed(0)}cm stage=${d?.stageName} ph=${A().brain().phase} lock=${L?.footLocked(k)}`); prev[k].copy(v); });
+          step(1 / 60); const L = A().clips();
+          ['foot_r', 'foot_l'].forEach((n, k) => { rig.bone(n).getWorldPosition(v); const j = v.distanceTo(prev[k]); if (i > 0 && j > 0.04) out.push(`${i}:${n}:${(j * 100).toFixed(0)}cm ph=${A().brain().phase} lock=${L?.footLocked(k)}`); prev[k].copy(v); });
         }
         sim.autoMood = true; reset(); return out;
       },

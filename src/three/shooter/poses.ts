@@ -2,7 +2,6 @@ import { CH } from '../keeper/poses';
 import { put } from '../keeper/moods';
 import { clamp, lerp, smooth } from '../keeper/math';
 import { chestDir, shoulderP } from './frames';
-import { track, track3, type Keys, type Keys3 } from './tracks';
 import type { ShooterBrain } from './brain';
 import type { ShotResult } from '../types';
 
@@ -57,30 +56,6 @@ export function receive(b: ShooterBrain, u: number) {
   arm(b, 0, ra, L3([-0.8, -0.3, 0.1], PR, k), L3([0.9, 0.1, 0.35], PALM_BALL, k));
   arm(b, 1, la, L3([0.8, -0.3, 0.1], PL, k), L3([-0.9, 0.1, 0.35], [0, 0.3, 0.9], k));
   g[CH.fist0] = lerp(0.35, 0.6, k); g[CH.fist1] = lerp(0.35, 0.12, k);
-}
-
-// ---- the throw. t = seconds since release, pw = shot power 0..1
-const T_R: Keys3 = [[0, ...R_WIND], [0.07, -0.42, 0.44, -0.24], [0.12, -0.22, 0.52, 0.12], [0.17, -0.02, 0.36, 0.50], [0.30, 0.28, -0.30, 0.28], [0.55, 0.10, -0.38, 0.12]];
-const T_RP: Keys3 = [[0, -0.9, 0.35, -0.25], [0.12, -0.9, 0.5, 0.3], [0.3, 0, -0.5, 0.5]];
-const T_RQ: Keys3 = [[0, 0, 0.5, 0.9], [0.1, 0, 0.5, 0.8], [0.17, 0, -0.7, 0.7], [0.32, 0.5, -0.9, 0.3]];
-const T_L: Keys3 = [[0, 0.0, 0.12, 0.46], [0.1, 0.05, 0.15, 0.45], [0.22, 0.22, -0.02, -0.1], [0.4, 0.25, -0.30, 0.10], [0.8, 0.10, -0.38, 0.10]];
-const K_PELYAW: Keys = [[0, -0.6], [0.06, -0.7], [0.14, 0.35], [0.3, 0.25], [0.6, 0]];
-const K_TORYAW: Keys = [[0, -1.05], [0.06, -1.15], [0.2, 0.55], [0.34, 0.35], [0.7, 0]];
-const K_TORPITCH: Keys = [[0, -0.06], [0.1, -0.12], [0.24, 0.55], [0.45, 0.4], [0.8, 0.1]];
-const K_TORROLL: Keys = [[0, 0.17], [0.2, -0.1], [0.5, 0]];
-const K_WZ: Keys = [[0, -0.15], [0.08, -0.17], [0.16, 0.10], [0.4, 0.06], [0.8, 0]];
-const K_PELY: Keys = [[0, 0.84], [0.18, 0.82], [0.4, 0.86]];
-const K_FIST: Keys = [[0, 0.6], [0.14, 0.6], [0.17, 0.1], [0.4, 0.1]];
-
-export function throwing(b: ShooterBrain, t: number, pw: number) {
-  const g = b.goal, tt = t / (1.15 - 0.3 * pw), A = 0.8 + 0.45 * pw;
-  put(g, {
-    pel: [0, track(tt, K_PELY), track(tt, K_WZ)], pelR: [0.04, track(tt, K_PELYAW) * A, 0], head: [-0.05, 0, 0],
-    tor: [track(tt, K_TORPITCH) * A, track(tt, K_TORYAW) * A, track(tt, K_TORROLL)], kp0: [-0.3, 0, 1], kp1: [0.1, 0, 1], fist0: track(tt, K_FIST), fist1: 0.15,
-  }, { lidL: 0.85, lidR: 0.85, tiltL: -0.9, tiltR: -0.9, open: tt > 0.1 && tt < 0.3 ? 0.5 : 0.15, squint: 0.5, browL: -0.4, browR: -0.4, smile: -0.1 });
-  const r = track3(tt, T_R, a3).map((v, i) => (i === 1 ? v : v * (0.9 + 0.2 * pw)));
-  arm(b, 0, r, track3(tt, T_RP, po.slice()), track3(tt, T_RQ, pa.slice()));
-  arm(b, 1, track3(tt, T_L, a3.slice()), PL, [0, 0.3, 0.9]);
 }
 
 // ---- after the throw, waiting for the result: arms low, watching the ball

@@ -14,7 +14,7 @@ const CHAINS: [string[], RGB][] = [
 ];
 const PX = 110, COLS = 8, TILES = 32;
 
-export function strip(w: World, shot: Shot, who: 'keeper' | 'shooter') {
+export function strip(w: World, shot: Shot, who: 'keeper' | 'shooter', to = 1.2) {
   const rig: CharacterRig = who === 'keeper' ? w.keeperRig : w.shooterRig;
   const frames: { t: number; chains: THREE.Vector3[][]; ball: THREE.Vector3; label: string }[] = [];
   let t = 0, flick = -1;
@@ -24,10 +24,10 @@ export function strip(w: World, shot: Shot, who: 'keeper' | 'shooter') {
     if (f.stage === 'idle' || f.stage === 'ready' && t < 2.1) return;
     frames.push({ t, chains: CHAINS.map(([names]) => names.map((n) => bonePos(rig, n))), ball: (f.released && f.releasePos ? f.releasePos : f.g.sim.pos).clone(), label: f.released ? 'RELEASE' : f.contacts ? 'contact' : f.g.phase });
   });
-  // keeper: from just before release to 1.2 s after; shooter: from the flick to 0.6 s after release
+  // keeper: from just before release to `to` s after (playShot ends 0.8 s after the result); shooter: from the flick to 0.6 s after release
   const rel = frames.findIndex((f) => f.label === 'RELEASE');
   const from = who === 'keeper' ? Math.max(0, rel - 1) : frames.findIndex((f) => f.t > flick) - 1;
-  const last = rel + Math.round((who === 'keeper' ? 1.2 : 0.3) * shot.fps);
+  const last = rel + Math.round((who === 'keeper' ? to : 0.3) * shot.fps);
   const stride = Math.max(1, Math.ceil((last - from) / TILES));
   const pick = frames.map((_, i) => i).filter((i) => i >= from && i <= last && ((i - rel) % stride === 0));
   const tw = who === 'keeper' ? Math.round(3.6 * PX) : Math.round(2.4 * PX), th = Math.round(2.7 * PX);

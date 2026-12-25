@@ -12,6 +12,7 @@ import { CharacterRig, characterDims } from '../character/rig';
 import { SpringBones } from '../character/springs';
 import { HandGrip } from '../character/handgrip';
 import { ShooterBrain } from './brain';
+import { untwist } from './untwist';
 import type { ShooterClips } from './clipdir';
 
 const SCALE = 1.05;
@@ -36,7 +37,7 @@ export interface ShooterParts {
   ballValid: { current: boolean };
 }
 
-const _cr = new THREE.Vector3();
+const _cr = new THREE.Vector3(), _n = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 /** where her carrying palm faces: up and at the goal, so the hand sits behind and under the ball */
 const PALM_UP_GOAL = new THREE.Vector3(0.3, 0.5, -0.8).normalize();
 /**
@@ -44,8 +45,11 @@ const PALM_UP_GOAL = new THREE.Vector3(0.3, 0.5, -0.8).normalize();
  * In the catch both hands take it first, then it travels into the right.
  */
 function gripBall(g: HandGrip, b: ShooterBrain, ball: THREE.Vector3, dt: number) {
-  const k = b.mode === 'ready' || b.mode === 'drag' || (b.mode === 'throw' && b.mt < b.releaseAt + 0.05) ? 1 : b.mode === 'catch' ? THREE.MathUtils.smoothstep(b.mt, 0.32, 0.77) : 0;
-  if (k > 0) { g.cradle(0, PALM_UP_GOAL, k, _cr); ball.lerp(_cr, k); g.hold(0, ball, k, 0, 0); b.ball.copy(ball); }
+  const thrown = b.mode === 'throw';
+  const k = b.mode === 'ready' || b.mode === 'drag' || (thrown && b.mt <= b.releaseAt) ? 1 : b.mode === 'catch' ? THREE.MathUtils.smoothstep(b.mt, 0.32, 0.77) : 0;
+  const n = thrown ? _n.copy(b.palm).applyAxisAngle(UP, b.out[CH.yaw]) : PALM_UP_GOAL;
+  if (k > 0) { g.cradle(0, n, k, _cr); ball.lerp(_cr, k); g.hold(0, ball, k, 0, 0); b.ball.copy(ball); }
+  else if (thrown) g.cradle(0, n, 1 - THREE.MathUtils.smoothstep(b.mt, b.releaseAt, b.releaseAt + 0.15), _cr); // the wrist carries on; the ball is gone
   if (b.mode === 'catch' && k < 0.5 && b.mt > 0.25) g.holdBall(ball, 1 - 2 * k);
   else if (b.mode === 'throw' && b.mt < b.releaseAt + 0.28) g.open(0, 1 - THREE.MathUtils.smoothstep(b.mt, b.releaseAt + 0.05, b.releaseAt + 0.28) * 0.6); // the fingers extend at the release
   g.apply(dt);
@@ -56,7 +60,7 @@ export function createShooterHandle({ body, dir, brain, ballFrame, ballValid }: 
     update(dt: number, f: ShooterFrame) {
       if (!body || !brain.current) return; const b = brain.current, rig = body.rig;
       b.tick(dt, f);
-      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); ballFrame.current ??= new THREE.Vector3(); b.ballPoint(ballFrame.current); ballValid.current = true; gripBall(body.grip, b, ballFrame.current, dt); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
+      rig.stable = FX.ik; dir?.pre(b); rig.update(b.out[CH.fist0], b.out[CH.fist1], 0, 0, dt); dir?.layer.update(dt); body.springs.update(dt); ballFrame.current ??= new THREE.Vector3(); b.ballPoint(ballFrame.current); ballValid.current = true; gripBall(body.grip, b, ballFrame.current, dt); untwist(rig); rig.setFace(b.face, b.eyeYaw, b.eyePitch);
     },
     hand: (out: THREE.Vector3) => { if (!(body && brain.current)) return out.set(SHOOTER_SPOT.x + 0.2, 1.5, SHOOTER_SPOT.z - 0.1); if (ballValid.current && ballFrame.current) return out.copy(ballFrame.current); brain.current.ballPoint(out); return out; },
     throw: (shot) => brain.current?.release(shot),

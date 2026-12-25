@@ -12,7 +12,7 @@ const CAMERA = CAM_HOME.pos, NET = new THREE.Vector3(0, 1.0, -1);
 export function lookTarget(b: KeeperBrain, f: KeeperFrame | undefined, out: THREE.Vector3) {
   if (b.lookFixed) return out.copy(b.lookFixed);
   const l = b.ex.look, ball = f?.ball;
-  if (b.phase !== 'ready' && b.phase !== 'recover' && ball) return out.copy(ball.pos);
+  if (b.phase !== 'ready' && ball) return out.copy(ball.pos);
   if (l === 'camera') return out.copy(CAMERA);
   if (l === 'net') return out.copy(NET);
   if (l === 'down') return out.set(b.x, 0.1, b.z + 1.2);
@@ -41,7 +41,7 @@ export class Look {
   headOffsets(b: KeeperBrain, dt: number, f: KeeperFrame | undefined, out: { y: number; p: number }) {
     const sk = b.sk, o = b.out;
     const on = b.moodCur !== 'tease' && dt > 0;
-    const wGoal = !on ? 0 : b.phase === 'ready' || b.phase === 'react' || b.phase === 'recover' ? 1 : b.phase === 'crouch' || b.phase === 'block' ? 0.9 : b.phase === 'air' ? 0.55 : 0.2;
+    const wGoal = !on ? 0 : b.phase !== 'save' ? 1 : b.t - b.shotT > b.plan!.tFloor ? 0.2 : b.plan!.lateral ? 0.6 : 0.9;
     this.w += (wGoal - this.w) * (dt > 0 ? 1 - Math.exp(-dt * 9) : 1);
     // direction to the target in the chest frame, measured from the neck (independent of the head's own pose)
     sk.neck.getWorldPosition(_n); _t.copy(b.lookT); sk.chest.worldToLocal(_t); _n.copy(sk.chest.worldToLocal(_n)); _t.sub(_n);

@@ -35,8 +35,8 @@ export function motionMetrics(rig: CharacterRig, brain: () => KeeperBrain, popW 
       if (measure) { r.frames++; if (pop) r.pops++; }
       feet.forEach((f, i) => {
         f.b.getWorldPosition(v);
-        const blocking = b.phase === 'block' && b.plan?.leg && i === (b.plan.side > 0 ? 1 : 0);
-        const pp = !blocking && b.plantW.x > 0.9 && b.feet[i].swing < 0 && b.feet[i].hold <= 0 && b.feet[i].lift < 0.002 && !b.ex.kick[i] && !b.ex.kickLift[i] && b.phase !== 'air' && b.phase !== 'land';
+        const blocking = b.phase === 'save' && b.plan?.leg && i === (b.plan.side > 0 ? 1 : 0);
+        const pp = !blocking && b.plantW.x > 0.9 && b.feet[i].swing < 0 && b.feet[i].hold <= 0 && b.feet[i].lift < 0.002 && !b.ex.kick[i] && !b.ex.kickLift[i] && b.phase !== 'save';
         const planted = clipOn?.() ? !!locked?.(i) : pp || !!locked?.(i);
         if (measure) {
           r.minFootY = Math.min(r.minFootY, v.y); if (v.y < 0.03) r.sunk++;

@@ -50,7 +50,7 @@ export async function createWorld() {
 }
 export type World = Awaited<ReturnType<typeof createWorld>>;
 
-export interface Shot { aim: THREE.Vector3; speed: number; level: Level; fps: number; seed: number; drag?: number /* s of wind-up before the flick */ }
+export interface Shot { after?: number /* s to keep running after the result */;  aim: THREE.Vector3; speed: number; level: Level; fps: number; seed: number; drag?: number /* s of wind-up before the flick */ }
 export type Stage = 'idle' | 'ready' | 'drag' | 'flight';
 export interface Frame { g: GameState; dt: number; stage: Stage; released: boolean; releasePos: THREE.Vector3 | null; contacts: number; result: ShotResult | null }
 
@@ -87,6 +87,6 @@ export function playShot(w: World, s: Shot, each: (f: Frame) => void) {
   g.phase = 'drag'; g.aim = s.aim.clone();
   run('drag', s.drag ?? DRAG);
   fireShot(g, w.shooter, s.aim.clone(), s.speed, 0);
-  for (let t = 0, after = 0; t < 3 && after < AFTER; t += dt) { step('drag'); if (result) after += dt; }
+  for (let t = 0, after = 0; t < 3 && after < (s.after ?? AFTER); t += dt) { step('drag'); if (result) after += dt; }
   return result as ShotResult | null;
 }

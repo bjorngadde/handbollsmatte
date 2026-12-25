@@ -1,19 +1,11 @@
-import { smooth } from '../keeper/math';
-
-/** A timing curve: smooth interpolation through [time, value] keys. */
-export type Keys = [number, number][];
-export function track(t: number, k: Keys): number {
-  if (t <= k[0][0]) return k[0][1];
-  for (let i = 1; i < k.length; i++) if (t < k[i][0]) { const [t0, v0] = k[i - 1], [t1, v1] = k[i]; return v0 + (v1 - v0) * smooth((t - t0) / (t1 - t0)); }
-  return k[k.length - 1][1];
-}
-/** a 3-vector track: [t, x, y, z] keys */
-export type Keys3 = number[][];
-export function track3(t: number, k: Keys3, out: number[]) {
-  if (t <= k[0][0]) { out[0] = k[0][1]; out[1] = k[0][2]; out[2] = k[0][3]; return out; }
-  for (let i = 1; i < k.length; i++) if (t < k[i][0]) {
-    const a = k[i - 1], b = k[i], u = smooth((t - a[0]) / (b[0] - a[0]));
-    for (let j = 0; j < 3; j++) out[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * u; return out;
-  }
-  const l = k[k.length - 1]; out[0] = l[1]; out[1] = l[2]; out[2] = l[3]; return out;
+/** A key row: [time, x, y, ...]. */
+export type Keys = number[][];
+/** Smooth curve through the keys (cubic Hermite, velocity carried through each key, at rest at both ends). */
+export function curve(t: number, k: Keys, out: number[] = []) {
+  const n = k.length, w = k[0].length - 1;
+  let i = 0; while (i < n - 2 && t >= k[i + 1][0]) i++;
+  const a = k[i], b = k[i + 1], h = b[0] - a[0], u = Math.min(1, Math.max(0, (t - a[0]) / h)), u2 = u * u, u3 = u2 * u;
+  const slope = (m: number, j: number) => (m <= 0 || m >= n - 1 ? 0 : (k[m + 1][j] - k[m - 1][j]) / (k[m + 1][0] - k[m - 1][0]));
+  for (let j = 0; j < w; j++) out[j] = (2 * u3 - 3 * u2 + 1) * a[j + 1] + (u3 - 2 * u2 + u) * h * slope(i, j + 1) + (3 * u2 - 2 * u3) * b[j + 1] + (u3 - u2) * h * slope(i + 1, j + 1);
+  return out;
 }

@@ -4,12 +4,13 @@ import { SHOOTER_SPOT } from '../constants';
 import type { Skeleton } from '../keeper/skeleton';
 import { KeeperBrain } from '../keeper/brain';
 import { CH, N_CH, READY } from '../keeper/poses';
-import { smoother, clamp, lerp } from '../keeper/math';
+import { smooth, smoother, clamp, lerp } from '../keeper/math';
 import { updateFace } from '../keeper/facectl';
 import { freeFeetFromWorld, plantFeet } from '../keeper/footwork';
 import { springStep } from '../keeper/math';
 import { FX } from '../keeper/fx';
-import { idle, react, receive, stance, throwing, waiting } from './poses';
+import { idle, react, receive, stance, waiting } from './poses';
+import { BLEND, RELEASE, throwPose } from './throw';
 
 export type Mode = 'hidden' | 'catch' | 'ready' | 'drag' | 'throw' | 'after' | 'react';
 /** foot targets in the stance frame: x = her left, z = towards the goal (the frame never turns, so aiming does not drag the feet) */
@@ -25,10 +26,13 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3
 
 /** The shooter: a KeeperBrain-driven body (same springs, IK, follow-through, look-at) with her own state machine and poses. */
 export class ShooterBrain extends KeeperBrain {
-  mode: Mode = 'hidden'; mt = 0; pullS = 0; bias = 0; pw = 0.5; result: ShotResult | null = null; queued: ShotResult | null = null; reactT = 0;
+  mode: Mode = 'hidden'; mt = 0; pullS = 0; bias = 0; result: ShotResult | null = null; queued: ShotResult | null = null; reactT = 0;
   toe = 0; prevPhase = 'hidden'; hop = 0; hopOn = false;
   private steps: Step[] = [0, 1].map(() => ({ cur: { x: 0, z: 0, yaw: 0 }, from: { x: 0, z: 0, yaw: 0 }, to: { x: 0, z: 0, yaw: 0 }, t0: 0, dur: 0.2, on: false }));
   private stanceName = 'neutral'; private gaze = 0; private gazeAt = 1;
+  /** throwing hand's palm normal during the throw, goal-aligned (+z = goal) */
+  readonly palm = new THREE.Vector3();
+  private gone = true; private off = new Array<number>(N_CH).fill(0); private prev = new Array<number>(N_CH).fill(0);
   readonly ball = new THREE.Vector3(); private incoming = new THREE.Vector3();
 
   constructor(sk: Skeleton, seed = 11) {
@@ -40,9 +44,20 @@ export class ShooterBrain extends KeeperBrain {
   }
 
   // ---- gameplay hooks
-  /** s from release() until her arm has swung forward and the ball leaves the hand */
-  get releaseAt() { return 0.2 * (1.15 - 0.3 * this.pw); }
-  release(shot: { aim: THREE.Vector3; speed: number }) { this.mode = 'throw'; this.mt = 0; this.pw = clamp((shot.speed - 9.5) / 7.5, 0, 1); this.easeK = 0.3; this.lookFixed = this.lookFixed ?? new THREE.Vector3(); this.lookFixed.copy(shot.aim); this.bias = this.aimBias(shot.aim, 1); this.queued = null; }
+  /** s from release() until the ball leaves the hand */
+  get releaseAt() { return RELEASE; }
+  release(shot: { aim: THREE.Vector3; speed: number }) {
+    this.mode = 'throw'; this.mt = 0; this.gone = false; this.queued = null;
+    this.lookFixed ??= new THREE.Vector3(); this.lookFixed.copy(shot.aim); this.bias = this.aimBias(shot.aim, 1);
+    // what the throw starts from: the difference to its first pose fades out over BLEND
+    for (let i = 0; i < N_CH; i++) this.goal[i] = READY[i];
+    throwPose(this.goal, 0, this.palm); this.goal[CH.yaw] = Math.PI + this.bias;
+    for (let i = 0; i < N_CH; i++) this.off[i] = this.out[i] - this.goal[i];
+    // plant the front foot before the hips turn; the back foot comes through after the release
+    this.stanceName = 'thrown';
+    this.stepFoot(1, { x: 0.22, z: 0.52, yaw: 0 }, this.t, 0.1);
+    this.stepFoot(0, { x: -0.15, z: 0.36, yaw: -0.15 }, this.t + RELEASE + 0.07, 0.3);
+  }
   result_(r: ShotResult) { if (this.mode === 'throw' && this.mt < 0.5) this.queued = r; else this.startReact(r); }
   private startReact(r: ShotResult) { this.result = r; this.mode = 'react'; this.mt = 0; this.easeK = 1.8; this.setStance('thrown', 0.3); }
   private aimBias(aim: THREE.Vector3, k: number) { return clamp(Math.atan2(this.x - aim.x, this.z - aim.z), -0.5, 0.5) * k; }
@@ -64,6 +79,10 @@ export class ShooterBrain extends KeeperBrain {
         else if (u > 0) { const e = smoother(u); st.cur.x = lerp(st.from.x, st.to.x, e); st.cur.z = lerp(st.from.z, st.to.z, e); st.cur.yaw = lerp(st.from.yaw, st.to.yaw, e); lift = Math.sin(Math.PI * u) * 0.08; pitch = 0.55 * (u < 0.4 ? Math.sin(Math.PI * u / 0.4) : 0) - 0.35 * (u > 0.7 ? Math.sin(Math.PI * (u - 0.7) / 0.3) : 0); lift += 0.14 * Math.max(0, Math.sin(pitch)); }
       }
       if (this.toe && !st.on) { pitch = 0.32 * this.toe; lift = 0.14 * Math.sin(pitch); }
+      if (i === 0 && this.mode === 'throw') { // the back heel comes up as the hips drive through
+        const heel = 0.6 * smooth((this.mt - 0.08) / 0.17) * (1 - smooth((this.mt - 0.36) / 0.16));
+        pitch = Math.max(pitch, heel); lift = Math.max(lift, 0.14 * Math.sin(heel));
+      }
       this.world(st.cur, p); ft.x = p.x; ft.z = p.z; ft.yaw = Math.PI + st.cur.yaw; ft.lift = lift; ft.pitch = pitch; ft.swing = -1;
     });
     void dt;
@@ -73,6 +92,8 @@ export class ShooterBrain extends KeeperBrain {
   // ---- per-frame
   tick(dt: number, f: ShooterFrame) {
     dt = clamp(dt, 1e-4, 1 / 20); this.bindDims(); this.t += dt; this.mt += dt;
+    // the frame that reaches the release shows exactly the release pose, so the ball leaves the same hand at every frame rate
+    if (this.mode === 'throw' && !this.gone && this.mt >= RELEASE - 1e-6) { this.mt = RELEASE; this.gone = true; }
     // phase -> mode
     const ph = f.phase;
     if (ph !== this.prevPhase) {
@@ -88,8 +109,6 @@ export class ShooterBrain extends KeeperBrain {
     if (this.mode === 'throw' && this.queued && this.mt > 0.5) this.startReact(this.queued);
     if (this.mode === 'react') this.reactT += 0; // (kept for the lab)
     this.pullS += ((f.drag?.pull ?? 0) - this.pullS) * (1 - Math.exp(-dt * 14));
-    if (this.mode === 'throw') { /* the throw's own timing */ this.easeK += (0.45 - this.easeK) * Math.min(1, dt * 4); }
-    if (this.mode === 'throw' && this.mt > 0.1 && this.stanceName !== 'thrown') this.setStance('thrown', 0.02);
 
     // goals
     for (let i = 0; i < N_CH; i++) this.goal[i] = READY[i]; this.add.fill(0); this.toe = 0;
@@ -104,12 +123,12 @@ export class ShooterBrain extends KeeperBrain {
       case 'hidden': idle(this); break;
       case 'catch': receive(this, this.mt); break;
       case 'ready': case 'drag': { if (f.drag?.aim) this.bias += (this.aimBias(f.drag.aim, 0.6) - this.bias) * Math.min(1, dt * 6); else this.bias *= Math.exp(-dt * 3); stance(this, this.mode === 'drag' ? this.pullS : 0, Math.sin(this.t * 1.1)); break; }
-      case 'throw': throwing(this, this.mt, this.pw); break;
+      case 'throw': throwPose(this.goal, this.mt, this.palm); break;
       case 'after': waiting(this); break;
       case 'react': hop = react(this, this.result!, this.mt); break;
     }
     this.goal[CH.yaw] = Math.PI + this.bias;
-    if (this.mode === 'throw') this.bias *= 1; else if (this.mode !== 'ready' && this.mode !== 'drag') this.bias *= Math.exp(-dt * 2);
+    if (this.mode !== 'throw' && this.mode !== 'ready' && this.mode !== 'drag') this.bias *= Math.exp(-dt * 2);
     this.hop = hop;
 
     // gaze
@@ -125,13 +144,24 @@ export class ShooterBrain extends KeeperBrain {
     if (want !== this.plantGoal) { if (want === 0) freeFeetFromWorld(this); else { plantFeet(this); this.steps.forEach((st, i) => { st.cur.x = this.x - this.feet[i].x; st.cur.z = this.z - this.feet[i].z; st.cur.yaw = this.feet[i].yaw - Math.PI; st.from = { ...st.cur }; }); this.stanceName = ''; this.setStance(this.mode === 'react' ? 'thrown' : 'ready'); } this.plantGoal = want; }
     this.y = hop;
     springStep(this.plantW, this.plantGoal, 28, 1, dt);
-    this.stepSprings(dt, this.mode === 'throw' ? 1.5 : this.mode === 'react' ? 1.2 : 1);
+    const authored = this.mode === 'throw';
+    if (authored) this.playThrow(dt); else this.stepSprings(dt, this.mode === 'react' ? 1.2 : 1);
     this.placeFeet(dt);
-    for (let i = 0; i < N_CH; i++) this.out[i] = this.pos[i] + this.add[i];
-    this.sec.update(this, dt); this.sec.apply(this.out, 1);
+    for (let i = 0; i < N_CH; i++) this.out[i] = this.pos[i] + (authored ? 0 : this.add[i]);
+    if (!authored) { this.sec.update(this, dt); this.sec.apply(this.out, 1); }
     updateFace(this, dt, false);
     this.applyRig(dt);
     void FX;
+  }
+
+  /** the throw bypasses the springs: the pose is the authored one (velocities are kept for what follows) */
+  private playThrow(dt: number) {
+    const k = 1 - smooth(this.mt / BLEND);
+    for (let i = 0; i < N_CH; i++) {
+      this.prev[i] = this.pos[i];
+      this.pos[i] = this.goalS[i] = this.goal[i] + this.off[i] * k;
+      this.vel[i] = (this.pos[i] - this.prev[i]) / dt;
+    }
   }
 
   /** ball position in her throwing hand (after tick) */

@@ -1,7 +1,5 @@
 import { CH } from './poses';
-import { clamp, smooth } from './math';
-import { FX } from './fx';
-import type { Plan } from './plan';
+import { clamp } from './math';
 import type { KeeperBrain } from './brain';
 
 const sp = (s: { x: number; v: number }, goal: number, w: number, z: number, dt: number) => {
@@ -41,12 +39,4 @@ export class Balance {
     // hips turn into the travel direction a touch; the shoulders counter-rotate
     const hy = clamp(0.03 * b.vx, -0.08, 0.08) * on; o[CH.pelR + 1] += hy; o[CH.tor + 1] -= 0.8 * hy;
   }
-}
-
-/** Before a jump she sinks and loads: lower, torso forward, arms swing back, then the launch. s = seconds since release. */
-export function anticipate(b: KeeperBrain, pl: Plan, s: number) {
-  if (!FX.anticip) return;
-  const u = smooth(1 - (pl.tPush - s) / 0.15), g = b.goal;
-  g[CH.pel + 1] -= 0.07 * u; g[CH.tor] += 0.12 * u; g[CH.head] -= 0.1 * u;
-  for (const h of [CH.hp0, CH.hp1]) { g[h + 1] -= 0.22 * u; g[h + 2] -= 0.14 * u; }
 }
