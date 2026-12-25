@@ -10,7 +10,8 @@
     "build:claude": "tsc -p . && VITE_SHARE_BASE=https://claude.ai/artifact/H5HGpWbc3Zujx8cnQWD5zQ vite build",
     "start": "node server/server.mjs",
     "serve": "npm run build && node server/server.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim": "node tools/sim/run.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

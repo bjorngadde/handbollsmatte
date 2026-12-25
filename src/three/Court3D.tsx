@@ -6,7 +6,6 @@ import type { Kit } from '../keepers';
 import { arenaSfx, crowd, sfx } from '../sound';
 import { KEEPER_HOME } from './constants';
 import type { ArenaApi, BallViewApi, Mood, ShotResult } from './types';
-import { PHYS_DT, launch, predict, resetBallState, stepBall } from './physics';
 import { useQuality } from './quality';
 import Stage from './Stage';
 import Effects from './Effects';
@@ -23,6 +22,7 @@ import { readAfter } from './keeper/plan';
 import { createGameState, placeBall } from './game/state';
 import { updateMood } from './game/moods';
 import { presentResult } from './game/results';
+import { fireShot, stepKeeperAndBall, stepThrow, type ShotHooks } from './game/step';
 import { useFlickInput } from './game/useFlickInput';
 import { contactTarget, setFocus } from './arena/fx';
 
@@ -42,7 +42,6 @@ interface Props {
 const FIXED_DT = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('dt')) || 0 : 0;
 // how much of the aim guide each level shows: the full arc, half of it, or only a faint target ring
 const AIM: Record<Level, number> = { latt: 1, medel: 0.5, svar: 0 };
-const WINDUP = 0.3; // seconds of dragging until the shooter is fully wound up
 
 type SetOverlay = React.Dispatch<React.SetStateAction<OverlayState>>;
 
@@ -95,24 +94,19 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
     presentResult(g, r, { keeper: keeper.current, shooter: shooter.current, arena: arena.current, confetti: confetti.current, setMood });
   }
 
-  function fire(aim: THREE.Vector3, speed: number, curve: number) {
-    g.phase = 'drag'; // she still has it until her arm comes through
-    g.throwing = { aim, speed, curve };
-    shooter.current?.throw(g.throwing);
-  }
-
-  function release({ aim, speed, curve }: NonNullable<typeof g.throwing>) {
-    g.throwing = null;
-    const s = launch(g.sim.pos.clone(), aim, speed, curve);
-    g.sim.pos.copy(s.pos); g.sim.vel.copy(s.vel); g.sim.spin.copy(s.spin);
-    resetBallState(g.sim); // physics keeps per-shot contact state keyed by the sim object
-    goal.current?.reset();
-    g.judge.reset(); g.events.length = 0; g.acc = 0; g.swished = false; g.caught = false; g.touches = 0;
-    g.phase = 'flying';
-    keeper.current?.shot(predict(g.sim, KEEPER_HOME.z));
-    g.director.set('flight');
-    sfx.shoot();
-  }
+  const hooks: ShotHooks = {
+    finish,
+    released: () => { goal.current?.reset(); g.director.set('flight'); sfx.shoot(); },
+    event: (e) => {
+      if (e.type === 'post' || e.type === 'bar') { goal.current?.ring(e.point, e.speed); if (e.speed > 1.5) sfx.post(); g.director.bump(Math.min(0.5, e.speed / 30)); }
+      else if (e.type === 'floor' && e.speed > 1) arenaSfx.thud(e.speed * 0.6);
+      else if (e.type === 'net') arenaSfx.swish();
+    },
+    caught: (speed) => arenaSfx.thud(speed * 0.5),
+    parried: (speed) => arenaSfx.thud(speed),
+  };
+  const cast = () => ({ keeper: keeper.current, shooter: shooter.current });
+  const fire = (aim: THREE.Vector3, speed: number, curve: number) => fireShot(g, shooter.current, aim, speed, curve);
 
   const updateGuide = useFlickInput(g, guide, {
     paused: () => props.current.paused,
@@ -166,47 +160,9 @@ function Scene({ armed, level, goals, taunt, thinking, activity, paused, kit, on
       tease: () => { sfx.ticktock(); arena.current?.react('tease'); },
     });
 
-    // the shooter winds up while the player drags, and carries the ball until the throw
-    const sh = shooter.current;
-    if (sh) {
-      if (g.phase === 'drag') g.pull = Math.min(1, g.dragT / WINDUP);
-      sh.update(sdt, { phase: g.phase, drag: g.phase === 'drag' ? { pull: g.pull, aim: g.aim } : null, ball: g.sim.pos, time: g.time });
-      if (g.phase === 'ready' || g.phase === 'drag' || g.phase === 'hidden') sh.hand(g.sim.pos);
-    }
-    if (g.throwing && (!sh || sh.released())) release(g.throwing);
-
-    // keeper first, so its colliders are current for this frame's physics
+    stepThrow(g, sdt, cast(), hooks);
+    stepKeeperAndBall(g, sdt, P, cast(), hooks);
     const kp = keeper.current;
-    kp?.update(sdt, {
-      level: P.level, goals: P.goals, mood: g.mood, time: g.time, aim: g.aim,
-      ball: g.phase === 'hidden' ? null : { phase: g.phase, pos: g.sim.pos, vel: g.sim.vel },
-    });
-
-    // ball physics in fixed substeps; keeps running after the result so it settles in the net
-    kp?.holding(g.phase === 'flying' && g.caught ? g.sim.pos : null); // for her hands and fingers
-    if (g.phase === 'flying' && g.caught && kp) kp.hold(g.sim.pos, g.sim.pos); // caught: the ball rides in her hands
-    else if (g.phase === 'flying') {
-      g.acc += sdt;
-      const cols = kp ? kp.colliders() : [];
-      while (g.acc >= PHYS_DT) {
-        g.acc -= PHYS_DT;
-        g.events.length = 0;
-        stepBall(g.sim, PHYS_DT, cols, g.events);
-        for (const e of g.events) {
-          if (e.type === 'post' || e.type === 'bar') { goal.current?.ring(e.point, e.speed); if (e.speed > 1.5) sfx.post(); d.bump(Math.min(0.5, e.speed / 30)); }
-          else if (e.type === 'keeper') {
-            // both palms around it: a catch, she holds it; otherwise a parry
-            g.touches++;
-            if (!g.pending && kp?.grip(g.sim.pos, g.touches > 1 ? g.sim.vel.length() : e.speed, g.touches)) { g.caught = true; g.sim.vel.set(0, 0, 0); g.sim.spin.set(0, 0, 0); arenaSfx.thud(e.speed * 0.5); finish('save'); break; }
-            kp?.touched({ point: e.point, part: e.part }); arenaSfx.thud(e.speed);
-          }
-          else if (e.type === 'floor' && e.speed > 1) arenaSfx.thud(e.speed * 0.6);
-          else if (e.type === 'net' && !g.swished) { g.swished = true; arenaSfx.swish(); }
-        }
-        if (g.caught) { g.acc = 0; break; }
-        if (!g.pending) { const r = g.judge.feed(g.events, g.sim, PHYS_DT); if (r) finish(r); }
-      }
-    }
 
     // result on screen: hold, then hand it to the game
     if (g.pending) {

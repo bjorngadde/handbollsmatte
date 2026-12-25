@@ -6,19 +6,15 @@ import type { KeeperApi, KeeperFrame } from '../types';
 import { buildSkeleton, setProfile } from './skeleton';
 import { buildVisuals, type Visuals } from './visuals';
 import { KeeperBrain } from './brain';
-import { CH } from './poses';
-import { FX } from './fx';
 import { useQuality } from '../quality';
 import { loadAnna, annaDims, ANNA_SCALE } from './anna';
 import { CharacterRig } from '../character/rig';
-import { fitColliders } from './colliders';
+import { createKeeperHandle } from './body';
 import { KeeperLimits } from './limits';
 import { KeeperClips } from './clipdir';
 import { ClipLayer, clipLibrary, type ClipLibrary } from '../character/clips';
 import { HandGrip } from '../character/handgrip';
 import { CharacterPhysics } from '../physics/characterPhysics'; // physics layer: spring bones + hit reactions
-import { canGrip, GRIP } from './grip';
-import { BALL_R } from '../constants';
 
 /** KeeperApi plus lab/debug extras. */
 export interface KeeperHandle extends KeeperApi {
@@ -74,43 +70,7 @@ export const Keeper = forwardRef<KeeperHandle, { kit: Kit; character?: Character
   }, [sk, q, mode]);
   useLayoutEffect(() => { vis.current?.setKit(kit); rig?.setKit(kit); }, [kit, rig]);
 
-  useImperativeHandle(ref, () => ({
-    update(dt: number, f: KeeperFrame) {
-      const b = brain.current; b.update(dt, f); if (f.ball?.vel) ballVel.copy(f.ball.vel);
-      if (rig) {
-        if (dir) { dir.b = b; dir.pre(dt); }
-        rig.stable = FX.ik;
-        rig.update(b.out[CH.fist0], b.out[CH.fist1], b.out[CH.pt0], b.out[CH.pt1], dt);
-        layer?.update(dt);
-        if (FX.phys) phys?.update(dt);
-        if (FX.ik && FX.limits) limits?.apply(dt); else limits?.reset();
-        if (grip && FX.grip) { const hb = b.heldBall; if (hb) { gather.current.t += dt; grip.clutch(hb, 1); } dir?.openHands(grip); grip.apply(dt); }
-        dir?.post();
-        fitColliders(b, rig, dt);
-        rig.setFace(b.face, b.eyeYaw, b.eyePitch);
-      } else { b.updateColliders(dt); vis.current?.setFace(b.face, b.eyeYaw, b.eyePitch); vis.current?.setFists(b.out[CH.fist0], b.out[CH.fist1]); }
-    },
-    colliders: () => brain.current.caps,
-    shot: (p) => brain.current.shot(p),
-    touched: (e) => { brain.current.touched(e); phys?.hit(e.point, ballVel, e.part); },
-    grip: (ball, speed, touches) => !!rig && canGrip(rig, ball, speed, touches),
-    hold: (prev, out) => {
-      if (!grip) return out.copy(prev);
-      const g = gather.current, c = grip.chest(out);
-      if (!g.on) { g.on = true; g.t = 0; g.off.subVectors(prev, c); }
-      c.addScaledVector(g.off, 1 - THREE.MathUtils.smoothstep(g.t, 0, GRIP.pullIn)); c.y = Math.max(c.y, BALL_R);
-      return c;
-    },
-    holding: (ball) => { const b = brain.current; if (ball) (b.heldBall ??= new THREE.Vector3()).copy(ball); else { b.heldBall = null; gather.current.on = false; } },
-    outcome: (r) => brain.current.outcome(r),
-    headTop: (out: THREE.Vector3) => (rig ? rig.headTop(out) : sk.head.localToWorld(out.set(0, 0.36, 0))),
-    root: (out: THREE.Vector3) => out.set(brain.current.x, brain.current.y, brain.current.z),
-    reset: (seed = 7) => { dir?.reset(); limits?.reset(); brain.current = new KeeperBrain(sk, seed, mode); if (dir) dir.b = brain.current; phys?.reset(); },
-    brain: () => brain.current,
-    rig: () => rig,
-    phys: () => phys,
-    clips: () => layer, clipDir: () => dir,
-  }), [sk, rig, mode, phys, layer, limits, dir, grip]);
+  useImperativeHandle(ref, () => createKeeperHandle({ sk, mode, rig, layer, dir, limits, phys, grip, brain, vis, gather: gather.current, ballVel }), [sk, rig, mode, phys, layer, limits, dir, grip]);
 
   if (import.meta.env.DEV) { const w = window as unknown as { __keeperBrain?: () => KeeperBrain; __keeperLayer?: () => ClipLayer | null; __keeperDir?: () => KeeperClips | null }; w.__keeperBrain = () => brain.current; w.__keeperLayer = () => layer; w.__keeperDir = () => dir; (w as unknown as { __keeperGrip?: () => HandGrip | null }).__keeperGrip = () => grip; (w as unknown as { __keeperPhys?: () => unknown }).__keeperPhys = () => phys; }
   return (
